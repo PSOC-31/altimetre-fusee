@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#003366">
+<title>Altimètre fusée – Planète Sciences Occitanie</title>
+<!-- application installable (écran d'accueil de la tablette) et utilisable hors ligne -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<script>
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(e => console.warn("Service worker :", e)));
+</script>
+<!-- polices de la charte (comme le portail) ; hors ligne, la police système prend le relais -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&family=Lora:ital@1&display=swap" rel="stylesheet">
+<style>
+  /* Charte graphique Planète Sciences Occitanie (charte v2, janvier 2025), comme le portail PSOC :
+     couleurs officielles RVB, polices Outfit (texte) et Lora italique (accroches). */
+  :root {
+    --ps-pink:#e3007e; --ps-sky:#00a0e1; --ps-blue:#0058a0; --ps-navy:#003366; --ps-navy-dark:#001f3f; --ps-gray-dark:#2d2c2e;
+    --ps-pink-pale:#fde8f4; --ps-sky-pale:#e8f6fd;
+    --bg:#f4f7fb; --fg:#001a33; --muted:#5a6e84; --card:#fff; --line:#d6e4f0;
+    --acc:var(--ps-blue); --acc-soft:var(--ps-sky-pale); --kpi:var(--ps-sky-pale); --ok:#2e9e68; --ko:#c0392b; --warn:#e67e22;
+    --s-alt:var(--ps-blue); --s-vit:var(--ps-pink); --s-acc:var(--ps-sky);
+    --shadow:0 4px 24px rgba(0,51,102,.10);
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; }
+  body { font:17px/1.45 "Outfit",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; }
+  header { background:linear-gradient(135deg,var(--ps-navy-dark) 0%,var(--ps-navy) 55%,var(--ps-blue) 100%); color:#fff;
+    padding:10px 20px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; box-shadow:0 12px 48px rgba(0,51,102,.18); position:relative; z-index:2; }
+  header .logo-wrap { background:#fff; border-radius:10px; padding:5px 10px; box-shadow:0 2px 12px rgba(0,0,0,.25); height:62px; display:flex; align-items:center; }
+  header .logo { height:52px; width:auto; display:block; }
+  header h1 { font-size:21px; margin:0 auto 0 0; font-weight:800; color:#fff; line-height:1.2; }
+  header h1 small { display:block; font:italic 400 14px "Lora",Georgia,serif; color:var(--ps-sky); margin-top:2px; }
+  #conn { font-size:15px; padding:6px 14px; border-radius:999px; background:rgba(255,255,255,.12); color:#fff; font-weight:600; border:1px solid rgba(255,255,255,.25); }
+  #conn.on { background:rgba(46,158,104,.9); border-color:transparent; }
+  header .b { border-color:rgba(255,255,255,.35); }
+  nav { display:flex; background:var(--card); border-bottom:2px solid var(--line); overflow-x:auto; }
+  nav button { flex:1; border:0; background:none; padding:14px 10px; font:inherit; font-weight:600; color:var(--muted); border-bottom:3px solid transparent; margin-bottom:-2px; min-width:110px; cursor:pointer; transition:color .2s; }
+  nav button:hover { color:var(--ps-blue); }
+  nav button.active { color:var(--ps-navy); border-bottom-color:var(--ps-pink); }
+  main { flex:1; overflow:auto; padding:16px; }
+  .page { display:none; max-width:1200px; margin:0 auto; }
+  .page.active { display:block; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; box-shadow:var(--shadow);
+    border-top:4px solid transparent; border-image:linear-gradient(90deg,var(--ps-navy),var(--ps-pink)) 1 0 0 0; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.05em; color:var(--ps-navy); margin:0 0 12px; font-weight:700; }
+  .b { font:inherit; font-weight:600; padding:12px 18px; min-height:48px; border-radius:8px; border:1.5px solid var(--line); background:var(--bg); color:var(--ps-blue); cursor:pointer; transition:all .2s; }
+  .b:not(:disabled):hover { background:var(--ps-sky-pale); border-color:var(--ps-blue); }
+  .b.primary { background:linear-gradient(135deg,var(--ps-pink),#c40e7e); border-color:transparent; color:#fff; box-shadow:0 2px 8px rgba(227,0,126,.35); }
+  .b.primary:not(:disabled):hover { background:linear-gradient(135deg,var(--ps-pink),#c40e7e); transform:translateY(-1px); box-shadow:0 4px 16px rgba(227,0,126,.45); }
+  .b.danger { color:var(--ko); border-color:#f5c2bd; background:#fff; }
+  .b.danger:not(:disabled):hover { background:#fdecea; border-color:var(--ko); }
+  .b:disabled { opacity:.4; cursor:default; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
+  .kpi { background:var(--kpi); border-radius:10px; padding:12px 14px; }
+  .kpi .l { font-size:13px; color:var(--muted); }
+  .kpi .v { font-size:28px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.15; }
+  .kpi .v small { font-size:15px; font-weight:600; color:var(--muted); margin-left:3px; }
+  .kpi.big .v { font-size:56px; }
+  .note { color:var(--muted); font-size:14px; }
+  .warn { color:var(--warn); }
+  .err { color:var(--ko); }
+  table { width:100%; border-collapse:collapse; }
+  th,td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  th { font-size:13px; color:var(--muted); font-weight:600; }
+  tr.sel td { background:var(--acc-soft); }
+  td .b { padding:8px 12px; min-height:40px; }
+  canvas.chart { width:100%; height:240px; display:block; touch-action:pan-y; }
+  .legend { display:flex; gap:16px; font-size:14px; color:var(--muted); margin:4px 0 8px; flex-wrap:wrap; }
+  .legend i { display:inline-block; width:14px; height:4px; border-radius:2px; vertical-align:middle; margin-right:6px; }
+  #cursorInfo { font-variant-numeric:tabular-nums; font-size:15px; min-height:22px; }
+  #log { height:180px; overflow:auto; background:#0f1419; color:#cfd8e3; font:12px/1.4 ui-monospace,Consolas,monospace; padding:8px; border-radius:8px; white-space:pre-wrap; word-break:break-all; }
+  dialog { border:0; border-radius:14px; padding:20px; max-width:520px; width:92%; }
+  dialog::backdrop { background:rgba(10,20,40,.45); }
+  dialog h3 { margin:0 0 10px; }
+  .prog { height:8px; background:var(--bg); border-radius:4px; overflow:hidden; margin:10px 0; }
+  .prog div { height:100%; width:0; background:var(--acc); transition:width .2s; }
+  select { font:inherit; padding:10px; border-radius:10px; border:1px solid var(--line); min-height:48px; background:#fff; }
+  label.chk { display:flex; gap:8px; align-items:center; font-size:15px; }
+  label.chk input { width:22px; height:22px; }
+  input.num { font:inherit; font-size:22px; font-weight:700; width:120px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; min-height:48px; }
+  input.num:invalid { border-color:var(--ko); }
+  label.kpi { display:block; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo-wrap"><img class="logo" alt="Planète Sciences Occitanie" src="data:image/png;base64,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"></div>
+  <h1>Altimètre fusée<small>Planète Sciences Occitanie – une aventure pour les jeunes</small></h1>
+  <span id="conn">Non connecté</span>
+  <button class="b primary" id="btnConnect">Connecter</button>
+  <button class="b" id="btnDisconnect" hidden>Déconnecter</button>
+</header>
+<nav>
+  <button data-page="pAlti" class="active">Altimètre</button>
+  <button data-page="pVols">Vols</button>
+  <button data-page="pAnalyse">Analyse</button>
+  <button data-page="pReglages">Réglages</button>
+</nav>
+<main>
+  <!-- ===================== ALTIMETRE ===================== -->
+  <div class="page active" id="pAlti">
+    <section>
+      <h2>Carte connectée</h2>
+      <div class="grid">
+        <div class="kpi"><div class="l">Modèle</div><div class="v" id="kModel" style="font-size:20px">–</div></div>
+        <div class="kpi"><div class="l">Firmware</div><div class="v" id="kVersion">–</div></div>
+        <div class="kpi"><div class="l">Vols en mémoire</div><div class="v" id="kFlights">–</div></div>
+      </div>
+      <p class="note" id="connHelp">Branchez l'altimètre en USB puis appuyez sur « Connecter ». Sur tablette Android, utilisez Chrome et un adaptateur USB-C OTG.</p>
+    </section>
+    <section>
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">En direct</h2>
+        <button class="b" id="btnLive" disabled>Démarrer la mesure en direct</button>
+      </div>
+      <div class="grid" style="margin-top:12px">
+        <div class="kpi big"><div class="l">Altitude (relative)</div><div class="v"><span id="lAlt">–</span><small>m</small></div></div>
+        <div class="kpi"><div class="l">Apogée</div><div class="v"><span id="lApo">–</span><small>m</small></div></div>
+        <div class="kpi"><div class="l">Accélération</div><div class="v"><span id="lAcc">–</span><small>g</small></div></div>
+        <div class="kpi"><div class="l">Température carte</div><div class="v"><span id="lTemp">–</span><small>°C</small></div></div>
+        <div class="kpi" id="kBat" hidden><div class="l">Batterie</div><div class="v"><span id="lBat">–</span><small>V</small></div></div>
+        <div class="kpi"><div class="l">État</div><div class="v" id="lState" style="font-size:20px">–</div></div>
+      </div>
+      <canvas class="chart" id="cLive" style="height:180px;margin-top:12px"></canvas>
+      <p class="note">L'altitude est relative au point de mise sous tension. <span id="liftoffNote">L'enregistrement d'un vol démarre automatiquement au-delà de l'altitude de déclenchement réglée dans l'altimètre.</span></p>
+    </section>
+  </div>
+
+  <!-- ===================== VOLS ===================== -->
+  <div class="page" id="pVols">
+    <section>
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Vols dans l'altimètre</h2>
+        <button class="b" id="btnRefresh" disabled>Actualiser</button>
+      </div>
+      <table style="margin-top:8px"><thead><tr><th>Vol</th><th></th></tr></thead><tbody id="tBoard"><tr><td class="note" colspan="2">Connectez l'altimètre pour voir ses vols.</td></tr></tbody></table>
+      <div class="prog" id="dlProg" hidden><div></div></div>
+      <p class="note" id="dlInfo"></p>
+    </section>
+    <section>
+      <h2>Vols enregistrés sur cette tablette</h2>
+      <table><thead><tr><th>Vol</th><th>Date</th><th>Apogée</th><th></th></tr></thead><tbody id="tSaved"></tbody></table>
+      <div class="row" style="margin-top:12px">
+        <label class="b" style="display:inline-flex;align-items:center;cursor:pointer">Importer un CSV<input type="file" id="fileImport" accept=".csv,text/csv" hidden></label>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===================== ANALYSE ===================== -->
+  <div class="page" id="pAnalyse">
+    <section id="noFlight"><p class="note">Choisissez un vol dans l'onglet « Vols ».</p></section>
+    <div id="analysis" hidden>
+      <section>
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0" id="aTitle">Vol</h2>
+          <div class="row">
+            <button class="b" id="btnCsv">Exporter en CSV</button>
+          </div>
+        </div>
+        <div class="grid" style="margin-top:12px">
+          <div class="kpi"><div class="l">Apogée</div><div class="v"><span id="sApo">–</span><small>m</small></div></div>
+          <div class="kpi"><div class="l">Temps jusqu'à l'apogée</div><div class="v"><span id="sTApo">–</span><small>s</small></div></div>
+          <div class="kpi"><div class="l">Vitesse max (montée)</div><div class="v"><span id="sVmax">–</span><small>m/s</small></div></div>
+          <div class="kpi"><div class="l">Vitesse de descente</div><div class="v"><span id="sVdesc">–</span><small>m/s</small></div></div>
+          <div class="kpi"><div class="l">Accélération max</div><div class="v"><span id="sAmax">–</span><small>g</small></div></div>
+          <div class="kpi"><div class="l">Durée enregistrée</div><div class="v"><span id="sDur">–</span><small>s</small></div></div>
+        </div>
+        <p class="note" id="aNote"></p>
+      </section>
+      <section>
+        <div class="legend"><span><i style="background:var(--s-alt)"></i>Altitude (m)</span></div>
+        <canvas class="chart" id="cAlt"></canvas>
+        <div class="legend"><span><i style="background:var(--s-vit)"></i>Vitesse verticale (m/s, calculée)</span></div>
+        <canvas class="chart" id="cVit"></canvas>
+        <div class="legend" id="legAcc"><span><i style="background:var(--s-acc)"></i>Accélération totale (g)</span></div>
+        <canvas class="chart" id="cAcc"></canvas>
+        <div id="cursorInfo" class="note">Touchez un graphique pour lire les valeurs.</div>
+      </section>
+      <section>
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">Vue 3D du vol</h2>
+          <div class="row">
+            <button class="b" id="b3dPlay">▶ Rejouer</button>
+            <button class="b" id="b3dZoomOut" aria-label="Dézoomer">−</button>
+            <button class="b" id="b3dZoomIn" aria-label="Zoomer">+</button>
+            <button class="b" id="b3dReset">Vue initiale</button>
+          </div>
+        </div>
+        <canvas id="c3d" style="width:100%;height:420px;display:block;margin-top:10px;background:linear-gradient(#dbe9f7,#f4f8fc);border-radius:10px;touch-action:none;cursor:grab"></canvas>
+        <input type="range" id="r3d" min="0" max="1000" value="0" style="width:100%;margin-top:10px;height:32px">
+        <div id="info3d" class="note" style="font-variant-numeric:tabular-nums;font-size:15px"></div>
+        <p class="note" id="note3d"></p>
+      </section>
+    </div>
+  </div>
+
+  <!-- ===================== REGLAGES ===================== -->
+  <div class="page" id="pReglages">
+    <section>
+      <h2>Configuration du vol</h2>
+      <p class="note" id="cfgNote">Connectez l'altimètre pour lire sa configuration.</p>
+      <div id="cfgForm" hidden>
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+          <label class="kpi"><div class="l">Altitude de déclenchement de l'enregistrement</div>
+            <div class="row"><input type="number" id="cfg25" min="3" max="300" step="1" class="num"> <span class="note">m (3 à 300)</span></div>
+            <div class="note">Le vol est enregistré dès que la fusée dépasse cette altitude. Trop bas : risque de déclenchement en manipulant la fusée. Défaut : 20 m.</div></label>
+          <label class="kpi"><div class="l">Durée maximale d'enregistrement</div>
+            <div class="row"><input type="number" id="cfg27" min="10" max="600" step="1" class="num"> <span class="note">s (10 à 600)</span></div>
+            <div class="note">Sécurité si l'atterrissage n'est pas détecté (fusée qui bouge encore, arrêt au sol désactivé). Défaut : 120 s.</div></label>
+          <label class="kpi"><div class="l">Mesures pour confirmer l'apogée</div>
+            <div class="row"><input type="number" id="cfg15" min="1" max="20" step="1" class="num"> <span class="note">(1 à 20)</span></div>
+            <div class="note">Nombre de mesures consécutives en descente avant de valider l'apogée. Défaut : 5.</div></label>
+          <label class="kpi" id="cfgBox40"><div class="l">Arrêt quand la fusée est posée au sol</div>
+            <div class="row"><input type="number" id="cfg40" min="0" max="30" step="1" class="num"> <span class="note">s (0 à 30, 0 = désactivé)</span></div>
+            <div class="note">Après l'apogée, l'enregistrement s'arrête quand l'altitude (à 3 m près), l'accélération (1 g) et la rotation restent stables pendant cette durée : l'atterrissage est enregistré en entier, même si le terrain est plus haut que le pas de tir. À 0, seule la durée maximale arrête l'enregistrement. Défaut : 3 s.</div></label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="b primary" id="btnCfgSave">Enregistrer dans l'altimètre</button>
+          <button class="b" id="btnCfgReload">Relire</button>
+          <button class="b" id="btnCfgDefault">Valeurs par défaut</button>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2>Accéléromètre</h2>
+      <p class="note">Calibration sur les 6 faces (UltimateAltimeter 0.7 et plus). Posez la carte sur chaque face sans la bouger, l'écran de l'altimètre vous guide. Durée maximale : 2 minutes.</p>
+      <button class="b" id="btnCalib" disabled>Calibrer l'accéléromètre</button>
+    </section>
+    <section>
+      <h2>Mémoire de l'altimètre</h2>
+      <div class="row">
+        <button class="b danger" id="btnDelLast" disabled>Effacer le dernier vol</button>
+        <button class="b danger" id="btnDelAll" disabled>Effacer tous les vols</button>
+      </div>
+      <p class="note">Pensez à télécharger les vols avant de les effacer : l'effacement est définitif.</p>
+    </section>
+    <section>
+      <h2>Connexion</h2>
+      <div class="row">
+        <label class="chk">Mode
+          <select id="optMode"><option value="auto">Automatique</option><option value="usb">WebUSB (tablette)</option><option value="serial">Web Serial (PC)</option></select>
+        </label>
+      </div>
+      <p class="note" id="support"></p>
+    </section>
+    <section>
+      <h2>Journal des échanges</h2>
+      <div id="log"></div>
+      <div class="row" style="margin-top:10px"><button class="b" id="btnLogSave">Enregistrer le journal</button><button class="b" id="btnLogClear">Effacer</button></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="dlg">
+  <h3 id="dlgTitle"></h3>
+  <div id="dlgBody"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:16px" id="dlgBtns"></div>
+</dialog>
+
+<script>
+"use strict";
+/* =====================================================================
+   Outils
+   ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const fmt = (v, d = 0) => (v === null || v === undefined || !isFinite(v)) ? "–" : (Math.abs(v) < 0.5 * Math.pow(10, -d) ? 0 : v).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const KNOWN_VIDS = [0x303A, 0x239A];
+
+let rawLog = "";
+function log(text, kind) {
+  const div = document.createElement("div");
+  div.textContent = (kind === "tx" ? "> " : kind === "sys" ? "# " : "") + text;
+  if (kind === "tx") div.style.color = "#7cc4ff";
+  if (kind === "sys") div.style.color = "#c5a5ff";
+  if (kind === "err") div.style.color = "#ff8a80";
+  const el = $("log");
+  el.appendChild(div);
+  while (el.childNodes.length > 1500) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+  rawLog += div.textContent + "\n";
+  if (rawLog.length > 2e6) rawLog = rawLog.slice(-1e6);
+}
+
+function dialog(title, bodyHtml, buttons) {
+  return new Promise(resolve => {
+    $("dlgTitle").textContent = title;
+    $("dlgBody").innerHTML = bodyHtml;
+    const box = $("dlgBtns"); box.innerHTML = "";
+    for (const b of buttons) {
+      const el = document.createElement("button");
+      el.className = "b " + (b.cls || "");
+      el.textContent = b.label;
+      el.onclick = () => { if (!b.keepOpen) $("dlg").close(); resolve(b.value); };
+      box.appendChild(el);
+    }
+    $("dlg").showModal();
+  });
+}
+const alertBox = (t, m) => dialog(t, `<p>${m}</p>`, [{ label: "OK", value: true, cls: "primary" }]);
+const confirmBox = (t, m, ok) => dialog(t, `<p>${m}</p>`, [{ label: "Annuler", value: false }, { label: ok, value: true, cls: "danger" }]);
+
+/* =====================================================================
+   Transport USB : WebUSB (CDC-ACM, tablette Android) ou Web Serial (PC)
+   DTR activé, RTS désactivé : évite les séquences qui redémarrent l'ESP32.
+   ===================================================================== */
+const hasUsb = "usb" in navigator, hasSerial = "serial" in navigator;
+$("support").textContent = `Ce navigateur : WebUSB ${hasUsb ? "oui" : "non"}, Web Serial ${hasSerial ? "oui" : "non"}.` +
+  (window.isSecureContext ? "" : " Page non sécurisée : ouvrez-la en https:// pour accéder à l'USB.");
+
+let transport = null;
+
+async function connectWebUsb() {
+  const device = await navigator.usb.requestDevice({ filters: KNOWN_VIDS.map(v => ({ vendorId: v })) });
+  await device.open();
+  if (device.configuration === null) await device.selectConfiguration(1);
+  let ctrlIf = null, dataIf = null, epIn = null, epOut = null;
+  for (const iface of device.configuration.interfaces) {
+    const alt = iface.alternates[0];
+    if (alt.interfaceClass === 0x02 && ctrlIf === null) ctrlIf = iface.interfaceNumber;
+    if (alt.interfaceClass === 0x0A && dataIf === null) {
+      dataIf = iface.interfaceNumber;
+      for (const ep of alt.endpoints) {
+        if (ep.type === "bulk" && ep.direction === "in") epIn = ep.endpointNumber;
+        if (ep.type === "bulk" && ep.direction === "out") epOut = ep.endpointNumber;
+      }
+    }
+  }
+  if (dataIf === null || epIn === null || epOut === null) { await device.close(); throw new Error("pas d'interface série sur ce périphérique"); }
+  if (ctrlIf !== null) await device.claimInterface(ctrlIf);
+  await device.claimInterface(dataIf);
+  if (ctrlIf !== null) {
+    try {
+      await device.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x20, value: 0, index: ctrlIf }, new Uint8Array([0x00, 0xC2, 0x01, 0, 0, 0, 8]));
+      await device.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x22, value: 0x01, index: ctrlIf });
+    } catch (e) { log("Contrôle CDC : " + e.message, "err"); }
+  }
+  let running = true;
+  (async () => {
+    while (running) {
+      try {
+        const r = await device.transferIn(epIn, 512);
+        if (r.data && r.data.byteLength) onData(dec.decode(r.data, { stream: true }));
+      } catch (e) { if (running) { log("Lecture interrompue : " + e.message, "err"); disconnect(); } return; }
+    }
+  })();
+  return {
+    kind: "WebUSB", vid: device.vendorId,
+    write: (s) => device.transferOut(epOut, enc.encode(s)),
+    close: async () => { running = false; try { await device.close(); } catch {} },
+  };
+}
+
+async function connectWebSerial() {
+  const port = await navigator.serial.requestPort({ filters: KNOWN_VIDS.map(v => ({ usbVendorId: v })) });
+  await port.open({ baudRate: 115200 });
+  try { await port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch {}
+  const reader = port.readable.getReader();
+  let running = true;
+  (async () => {
+    try {
+      while (running) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) onData(dec.decode(value, { stream: true }));
+      }
+    } catch (e) { if (running) { log("Lecture interrompue : " + e.message, "err"); disconnect(); } }
+  })();
+  return {
+    kind: "Web Serial", vid: port.getInfo().usbVendorId,
+    write: async (s) => { const w = port.writable.getWriter(); await w.write(enc.encode(s)); w.releaseLock(); },
+    close: async () => { running = false; try { await reader.cancel(); reader.releaseLock(); await port.close(); } catch {} },
+  };
+}
+
+/* =====================================================================
+   Protocole : lignes "$type,champs...,somme;"  (somme = octets mod 256)
+   ===================================================================== */
+let rxBuf = "";
+let pending = null;        // commande en attente de réponse
+let textListener = null;   // reçoit les lignes de texte (calibration)
+let chkErrors = 0;
+
+function checksumOk(body) {
+  const cut = body.lastIndexOf(",");
+  if (cut < 0) return null;
+  const expected = parseInt(body.slice(cut + 1), 10);
+  if (isNaN(expected)) return null;
+  let s = 0; for (const b of enc.encode(body.slice(0, cut + 1))) s += b;
+  return (s % 256) === expected;
+}
+
+function onData(text) {
+  rxBuf += text;
+  let i;
+  while ((i = rxBuf.indexOf("\n")) >= 0) {
+    const line = rxBuf.slice(0, i).replace(/\r$/, "");
+    rxBuf = rxBuf.slice(i + 1);
+    if (line.trim()) handleLine(line.trim());
+  }
+}
+
+function handleLine(line) {
+  if (!line.startsWith("$")) {
+    log(line);
+    if (textListener) textListener(line);
+    return;
+  }
+  const body = line.slice(1).replace(/;$/, "");
+  if (body.startsWith("telemetry,")) {
+    if (checksumOk(body) === false) { chkErrors++; return; }
+    onTelemetry(body.split(","));
+    return;
+  }
+  if (!pending) { log(line); return; }
+  if (body === "start") { pending.started = true; return; }
+  if (body === "end" || body === "OK" || body === "K0" || body.startsWith("UNKNOWN")) {
+    log(line);
+    const p = pending; pending = null; clearTimeout(p.timer); p.resolve({ status: body, lines: p.lines });
+    return;
+  }
+  const ok = checksumOk(body);
+  if (ok === false) { chkErrors++; log(line + "  ← somme de contrôle incorrecte", "err"); return; }
+  pending.lines.push(body.split(","));
+  if (pending.onLine) pending.onLine(pending.lines.length);
+  if (pending.lines.length <= 3) log(line);
+  // relance le délai d'attente tant que des données arrivent
+  clearTimeout(pending.timer); pending.timer = setTimeout(pending.onTimeout, pending.idle);
+}
+
+// Envoie une commande et attend $end / $OK. idle = délai max sans donnée (ms).
+let queue = Promise.resolve();
+function command(cmd, { idle = 2500, onLine = null, expectNothing = false } = {}) {
+  const run = async () => {
+    if (!transport) throw new Error("altimètre non connecté");
+    if (!cmd.endsWith(";")) cmd += ";";
+    log(cmd, "tx");
+    return new Promise(async (resolve) => {
+      const p = { lines: [], started: false, onLine, idle, resolve };
+      p.onTimeout = () => { if (pending === p) pending = null; resolve({ status: expectNothing ? "sent" : "timeout", lines: p.lines }); };
+      p.timer = setTimeout(p.onTimeout, idle);
+      pending = p;
+      try { await transport.write(cmd); } catch (e) { clearTimeout(p.timer); pending = null; resolve({ status: "error", lines: [], error: e }); }
+    });
+  };
+  const result = queue.then(run, run);
+  queue = result.catch(() => {});
+  return result;
+}
+
+/* =====================================================================
+   Connexion et identification
+   ===================================================================== */
+const board = { model: null, version: null, flights: null, nbrRaw: null };
+const isUltimate = () => (board.model || "").startsWith("Ultimate");
+
+async function connect() {
+  const mode = $("optMode").value;
+  try {
+    if (mode === "serial" || (mode === "auto" && hasSerial)) transport = await connectWebSerial();
+    else if (hasUsb) transport = await connectWebUsb();
+    else throw new Error("ce navigateur ne permet pas l'accès USB : utilisez Chrome.");
+  } catch (e) {
+    if (e && e.name === "NotFoundError") return; // fenêtre de choix fermée
+    await alertBox("Connexion impossible", e.message || String(e));
+    transport = null; return;
+  }
+  log(`Connecté (${transport.kind})`, "sys");
+  setConnected(true);
+  await sleep(400);
+  await identify();
+}
+
+async function identify() {
+  let r = await command("h;", { idle: 1500 });
+  if (r.status !== "OK") { await sleep(1200); r = await command("h;", { idle: 2000 }); }
+  if (r.status !== "OK") { $("conn").textContent = "Connecté, pas de réponse"; return; }
+  await command("y0;", { idle: 800 });
+  const c = await command("b;");
+  const cfg = c.lines.find(f => f[0] === "alticonfig");
+  if (cfg) { board.model = cfg[8]; board.version = `${cfg[9]}.${cfg[10]}`; }
+  // firmware Ultimate modifié (configuration du vol disponible) : version « by PSOC »
+  if (cfg && isUltimate() && parseInt(cfg[25], 10) > 0) board.version += " by PSOC";
+  showConfig(cfg);
+  $("kModel").textContent = board.model || "?";
+  $("kVersion").textContent = board.version || "?";
+  $("conn").textContent = board.model ? `${board.model} ${board.version}` : "Connecté";
+  $("kBat").hidden = isUltimate();
+  $("btnCalib").disabled = !isUltimate() || parseFloat(board.version) < 0.7;
+  await refreshFlights();
+}
+
+// Nombre de vols et numéros à demander : les deux firmwares ne comptent pas pareil.
+//  - UltimateAltimeter : "n" = dernier n° + 1, vols numérotés à partir de 1 (fichiers flight1, flight2...)
+//  - TTGOMiniBearAltimeter : "n" = nombre de vols, numérotés à partir de 0
+function flightIndexes(nbr) {
+  if (isUltimate()) { const out = []; for (let i = 1; i < nbr; i++) out.push(i); return out; }
+  const out = []; for (let i = 0; i < nbr; i++) out.push(i); return out;
+}
+
+async function refreshFlights() {
+  const r = await command("n;");
+  const f = r.lines.find(l => l[0] === "nbrOfFlight");
+  board.nbrRaw = f ? parseInt(f[1], 10) : null;
+  const idx = board.nbrRaw === null ? [] : flightIndexes(board.nbrRaw);
+  board.flights = idx;
+  $("kFlights").textContent = board.nbrRaw === null ? "?" : idx.length;
+  const tb = $("tBoard"); tb.innerHTML = "";
+  if (!idx.length) { tb.innerHTML = `<tr><td class="note" colspan="2">Aucun vol dans l'altimètre.</td></tr>`; return; }
+  for (const n of idx) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>Vol n° ${n}</td><td style="text-align:right"><button class="b primary">Télécharger</button></td>`;
+    tr.querySelector("button").onclick = () => downloadFlight(n);
+    tb.appendChild(tr);
+  }
+}
+
+function setConnected(on) {
+  $("conn").classList.toggle("on", on);
+  if (!on) $("conn").textContent = "Non connecté";
+  $("btnConnect").hidden = on; $("btnDisconnect").hidden = !on;
+  for (const id of ["btnLive", "btnRefresh", "btnDelLast", "btnDelAll"]) $(id).disabled = !on;
+  if (!on) { $("cfgForm").hidden = true; $("cfgNote").textContent = "Connectez l'altimètre pour lire sa configuration."; }
+  if (!on) { $("btnCalib").disabled = true; live = false; $("btnLive").textContent = "Démarrer la mesure en direct"; }
+}
+
+async function disconnect() {
+  if (transport) { const t = transport; transport = null; try { await t.write("y0;"); } catch {} await t.close(); }
+  if (pending) { const p = pending; pending = null; clearTimeout(p.timer); p.resolve({ status: "error", lines: p.lines }); }
+  setConnected(false);
+  log("Déconnecté", "sys");
+}
+
+/* =====================================================================
+   Télémétrie en direct
+   ===================================================================== */
+let live = false;
+const liveSeries = [];
+function onTelemetry(f) {
+  const num = (i) => { const v = parseFloat(f[i]); return isNaN(v) || v === -1 ? null : v; };
+  const alt = num(1), apo = num(4);
+  $("lAlt").textContent = fmt(alt);
+  $("lApo").textContent = fmt(apo);
+  $("lState").textContent = f[7] === "1" ? "Atterri" : f[2] === "1" ? "En vol" : "Au sol";
+  if (isUltimate()) {
+    $("lTemp").textContent = fmt(num(14));
+    const ax = num(18), ay = num(19), az = num(20);
+    if (ax !== null && ay !== null && az !== null) $("lAcc").textContent = fmt(Math.hypot(ax, ay, az) / 1000, 2);
+  } else {
+    $("lBat").textContent = fmt(num(13), 2);
+    $("lTemp").textContent = fmt(num(14));
+    $("lAcc").textContent = "–";
+  }
+  liveSeries.push({ t: performance.now() / 1000, a: alt });
+  const cut = performance.now() / 1000 - 60;
+  while (liveSeries.length && liveSeries[0].t < cut) liveSeries.shift();
+  drawChart($("cLive"), liveSeries.map(p => [p.t - cut - 60, p.a]), { color: "--s-alt", xLabel: "s", minRange: 4, xMin: -60, xMax: 0 });
+}
+
+async function toggleLive() {
+  live = !live;
+  await command(live ? "y1;" : "y0;", { idle: 1000 });
+  $("btnLive").textContent = live ? "Arrêter la mesure en direct" : "Démarrer la mesure en direct";
+}
+
+/* =====================================================================
+   Téléchargement d'un vol
+   ===================================================================== */
+async function downloadFlight(n) {
+  if (live) await toggleLive();
+  $("dlProg").hidden = false; $("dlProg").firstElementChild.style.width = "10%";
+  $("dlInfo").textContent = `Téléchargement du vol n° ${n}…`;
+  const errBefore = chkErrors;
+  const r = await command(`r${n};`, {
+    idle: 4000,
+    onLine: (k) => { $("dlInfo").textContent = `Téléchargement du vol n° ${n}… ${k} points`; $("dlProg").firstElementChild.style.width = Math.min(95, 10 + k / 30) + "%"; },
+  });
+  $("dlProg").hidden = true;
+  const rows = r.lines.filter(l => l[0] === "data");
+  const bad = chkErrors - errBefore;
+  if (!rows.length) { $("dlInfo").textContent = `Le vol n° ${n} est vide ou n'a pas pu être lu.`; return; }
+  const flight = parseFlight(rows, { model: board.model, version: board.version, boardFlight: n });
+  flight.badLines = bad;
+  saveFlight(flight);
+  $("dlInfo").textContent = `Vol n° ${n} téléchargé : ${rows.length} points` + (bad ? `, ${bad} ligne(s) corrompue(s) ignorée(s).` : ".");
+  showFlight(flight.id);
+}
+
+// Convertit les lignes "data" en points {t (s), alt (m), temp, pres, ax, ay, az (g)}
+function parseFlight(rows, meta) {
+  const ult = (meta.model || "").startsWith("Ultimate");
+  const pts = rows.map(f => {
+    const v = f.map(Number);
+    // Ultimate 0.8 : 7 champs de plus (gyroscope dps x 10, quaternion w,x,y,z x 10000) avant la somme
+    if (ult) return { t: v[2] / 1000, alt: v[3], temp: v[4], pres: v[5], ax: v[6] / 1000, ay: v[7] / 1000, az: v[8] / 1000,
+                      q: v.length >= 17 ? [v[12] / 10000, v[13] / 10000, v[14] / 10000, v[15] / 10000] : null };
+    // TTGO : data,n,temps,alt,temp,pression,tension,ax,ay,az (accélération brute du capteur)
+    return { t: v[2] / 1000, alt: v[3], temp: v[4], pres: v[5], ax: null, ay: null, az: null };
+  }).filter(p => isFinite(p.t) && isFinite(p.alt));
+  pts.sort((a, b) => a.t - b.t);
+  return { id: "f" + Date.now(), date: new Date().toISOString(), ...meta, points: pts };
+}
+
+/* =====================================================================
+   Analyse : vitesse (régression locale), apogée, vitesses, accélération
+   ===================================================================== */
+function analyse(points) {
+  const n = points.length;
+  const vit = new Array(n).fill(null);
+  // L'altitude est enregistrée au mètre près : sa dérivée fait des marches de plusieurs m/s.
+  // La pression (au pascal, soit ~8 cm) donne une altitude bien plus fine : on l'utilise pour la vitesse
+  // quand elle est présente sur (presque) tous les points.
+  const presOk = points.filter(p => p.pres > 30000 && p.pres < 110000).length >= n * 0.95;
+  const h = presOk ? points.map(p => (p.pres > 30000 && p.pres < 110000) ? 44330 * (1 - Math.pow(p.pres / 101300, 0.1903)) : null)
+                   : points.map(p => p.alt);
+  const W = 0.45; // demi-fenêtre en secondes pour la pente (lissage sur 0,9 s)
+  let lo = 0, hi = 0;
+  for (let i = 0; i < n; i++) {
+    const t0 = points[i].t;
+    while (points[lo].t < t0 - W) lo++;
+    while (hi + 1 < n && points[hi + 1].t <= t0 + W) hi++;
+    let sx = 0, sy = 0, sxx = 0, sxy = 0, k = 0;
+    for (let j = lo; j <= hi; j++) { if (h[j] === null) continue; const x = points[j].t - t0, y = h[j]; sx += x; sy += y; sxx += x * x; sxy += x * y; k++; }
+    const d = k * sxx - sx * sx;
+    vit[i] = (k >= 3 && d > 1e-9) ? (k * sxy - sx * sy) / d : null;
+  }
+  let iApo = 0; for (let i = 1; i < n; i++) if (points[i].alt > points[iApo].alt) iApo = i;
+  let vmax = null; for (let i = 0; i <= iApo; i++) if (vit[i] !== null && (vmax === null || vit[i] > vmax)) vmax = vit[i];
+  // vitesse de descente : moyenne entre 20 % sous l'apogée et l'avant-dernier point haut
+  let vdesc = null;
+  const apo = points[iApo].alt;
+  const desc = points.slice(iApo).filter(p => p.alt < apo * 0.8 && p.alt > apo * 0.1);
+  if (desc.length >= 2) vdesc = (desc[0].alt - desc[desc.length - 1].alt) / (desc[desc.length - 1].t - desc[0].t);
+  const acc = points.map(p => (p.ax === null || p.ax === undefined) ? null : Math.hypot(p.ax, p.ay, p.az));
+  let amax = null; for (const a of acc) if (a !== null && (amax === null || a > amax)) amax = a;
+  // altitude fine pour la courbe : altitude « pression » recalée sur l'altitude enregistrée (moyenne des écarts)
+  let altFine = null;
+  if (presOk) {
+    let s = 0, k = 0; for (let i = 0; i < n; i++) if (h[i] !== null) { s += h[i] - points[i].alt; k++; }
+    const off = k ? s / k : 0;
+    altFine = h.map(v => v === null ? null : v - off);
+  }
+  return { vit, acc, altFine, iApo, apo, tApo: points[iApo].t - points[0].t, vmax, vdesc, amax, dur: points[n - 1].t - points[0].t };
+}
+
+/* =====================================================================
+   Graphiques (canvas, sans bibliothèque externe)
+   ===================================================================== */
+function cssVar(name) {
+  // résout aussi les variables qui renvoient à d'autres variables : --s-alt -> var(--ps-blue) -> #0058a0
+  let v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  for (let k = 0; k < 5; k++) { const m = v.match(/^var\((--[\w-]+)\)$/); if (!m) break; v = getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim(); }
+  return v;
+}
+function niceStep(range, target) {
+  const raw = range / target, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
+}
+function drawChart(canvas, data, opt = {}) {
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (!W || !H) return;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const pts = data.filter(p => p[1] !== null && isFinite(p[1]));
+  const L = 52, R = 12, T = 10, B = 26, w = W - L - R, h = H - T - B;
+  let xMin = opt.xMin ?? (pts.length ? pts[0][0] : 0), xMax = opt.xMax ?? (pts.length ? pts[pts.length - 1][0] : 1);
+  if (xMax - xMin < 1e-6) xMax = xMin + 1;
+  let yMin = Infinity, yMax = -Infinity; for (const p of pts) { yMin = Math.min(yMin, p[1]); yMax = Math.max(yMax, p[1]); }
+  if (!pts.length) { yMin = 0; yMax = 1; }
+  if (opt.zero) { yMin = Math.min(yMin, 0); yMax = Math.max(yMax, 0); }
+  const minR = opt.minRange || 1;
+  if (yMax - yMin < minR) { const c = (yMax + yMin) / 2; yMin = c - minR / 2; yMax = c + minR / 2; }
+  const pad = (yMax - yMin) * 0.06; yMin -= pad; yMax += pad;
+  const X = (x) => L + (x - xMin) / (xMax - xMin) * w, Y = (y) => T + h - (y - yMin) / (yMax - yMin) * h;
+  g.font = "12px system-ui,sans-serif"; g.fillStyle = cssVar("--muted"); g.strokeStyle = "#e6eaef"; g.lineWidth = 1;
+  const ys = niceStep(yMax - yMin, 4);
+  g.textAlign = "right"; g.textBaseline = "middle";
+  for (let y = Math.ceil(yMin / ys) * ys; y <= yMax; y += ys) { g.beginPath(); g.moveTo(L, Y(y)); g.lineTo(L + w, Y(y)); g.stroke(); g.fillText(fmt(y, ys < 1 ? 1 : 0), L - 6, Y(y)); }
+  const xs = niceStep(xMax - xMin, Math.max(3, Math.floor(w / 90)));
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (let x = Math.ceil(xMin / xs) * xs; x <= xMax + 1e-9; x += xs) { g.beginPath(); g.moveTo(X(x), T); g.lineTo(X(x), T + h); g.stroke(); g.fillText(fmt(x, xs < 1 ? 1 : 0) + (opt.xLabel ? " " + opt.xLabel : ""), X(x), T + h + 6); }
+  if (yMin < 0 && yMax > 0) { g.strokeStyle = "#aab4bf"; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(L + w, Y(0)); g.stroke(); }
+  g.strokeStyle = cssVar(opt.color || "--s-alt"); g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
+  let first = true; for (const p of pts) { if (first) { g.moveTo(X(p[0]), Y(p[1])); first = false; } else g.lineTo(X(p[0]), Y(p[1])); }
+  g.stroke();
+  if (opt.mark) { g.fillStyle = cssVar(opt.color || "--s-alt"); g.beginPath(); g.arc(X(opt.mark[0]), Y(opt.mark[1]), 5, 0, 7); g.fill(); }
+  if (opt.cursor !== undefined && opt.cursor !== null) { g.strokeStyle = "#16202b"; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(opt.cursor), T); g.lineTo(X(opt.cursor), T + h); g.stroke(); g.setLineDash([]); }
+  canvas._map = { L, w, xMin, xMax };
+}
+
+/* =====================================================================
+   Stockage local des vols (sur la tablette)
+   ===================================================================== */
+const STORE = "altimetre-vols-v1";
+function loadAll() { try { return JSON.parse(localStorage.getItem(STORE) || "[]"); } catch { return []; } }
+function saveAll(list) {
+  try { localStorage.setItem(STORE, JSON.stringify(list)); }
+  catch { alertBox("Mémoire pleine", "La tablette ne peut plus stocker de vols : supprimez-en quelques-uns (après les avoir exportés en CSV)."); }
+}
+function saveFlight(f) { const list = loadAll(); list.unshift(f); saveAll(list); renderSaved(); }
+function renderSaved() {
+  const tb = $("tSaved"), list = loadAll(); tb.innerHTML = "";
+  if (!list.length) { tb.innerHTML = `<tr><td class="note" colspan="4">Aucun vol téléchargé pour l'instant.</td></tr>`; return; }
+  for (const f of list) {
+    const a = f.points.length ? Math.max(...f.points.map(p => p.alt)) : null;
+    const tr = document.createElement("tr");
+    if (f.id === currentId) tr.className = "sel";
+    tr.innerHTML = `<td>${f.name ? escapeHtml(f.name) : `${escapeHtml(f.model || "?")} – vol ${f.boardFlight ?? "?"}`}</td><td>${new Date(f.date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</td><td>${fmt(a)} m</td>
+      <td style="text-align:right;white-space:nowrap"><button class="b primary">Voir</button> <button class="b">Renommer</button> <button class="b danger">Supprimer</button></td>`;
+    const [bView, bRen, bDel] = tr.querySelectorAll("button");
+    bView.onclick = () => showFlight(f.id);
+    bRen.onclick = async () => {
+      const name = prompt("Nom du vol (fusée, date, lieu…)", f.name || "");
+      if (name === null) return;
+      const l = loadAll(); const x = l.find(y => y.id === f.id); if (x) { x.name = name.trim(); saveAll(l); renderSaved(); if (currentId === f.id) showFlight(f.id); }
+    };
+    bDel.onclick = async () => {
+      if (!await confirmBox("Supprimer ce vol ?", "Le vol sera supprimé de la tablette (pas de l'altimètre).", "Supprimer")) return;
+      saveAll(loadAll().filter(y => y.id !== f.id)); if (currentId === f.id) { currentId = null; $("analysis").hidden = true; $("noFlight").hidden = false; } renderSaved();
+    };
+    tb.appendChild(tr);
+  }
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+/* =====================================================================
+   Affichage d'un vol
+   ===================================================================== */
+let currentId = null, current = null, currentAn = null;
+function showFlight(id) {
+  const f = loadAll().find(x => x.id === id);
+  if (!f || !f.points.length) return;
+  currentId = id; current = f; currentAn = analyse(f.points);
+  renderSaved();
+  $("noFlight").hidden = true; $("analysis").hidden = false;
+  $("aTitle").textContent = f.name || `${f.model || "?"} ${f.version || ""} – vol ${f.boardFlight ?? "?"}`;
+  const a = currentAn;
+  $("sApo").textContent = fmt(a.apo);
+  $("sTApo").textContent = fmt(a.tApo, 1);
+  $("sVmax").textContent = fmt(a.vmax, 0);
+  $("sVdesc").textContent = fmt(a.vdesc, 1);
+  $("sAmax").textContent = fmt(a.amax, 1);
+  $("sDur").textContent = fmt(a.dur, 1);
+  const notes = [];
+  notes.push(`${f.points.length} points enregistrés`);
+  if (f.badLines) notes.push(`${f.badLines} ligne(s) corrompue(s) ignorée(s)`);
+  notes.push(f.points.filter(p => p.pres > 30000 && p.pres < 110000).length >= f.points.length * 0.95
+    ? "courbe d'altitude et vitesse calculées à partir de la pression (précision d'environ 10 cm), vitesse lissée sur 0,9 s"
+    : "vitesse calculée à partir de l'altitude (mesurée au mètre près), donc approximative");
+  if (a.amax === null) notes.push("pas d'accélération exploitable pour ce modèle");
+  $("aNote").textContent = notes.join(" · ") + ".";
+  $("legAcc").hidden = $("cAcc").hidden = a.amax === null;
+  showPage("pAnalyse");
+  redrawAnalysis(null);
+  setup3D(f, currentAn);
+}
+function redrawAnalysis(cursor) {
+  if (!current) return;
+  const p = current.points, a = currentAn, t0 = p[0].t;
+  drawChart($("cAlt"), p.map((q, i) => [q.t - t0, a.altFine ? a.altFine[i] : q.alt]), { color: "--s-alt", xLabel: "s", minRange: 5, mark: [p[a.iApo].t - t0, a.altFine ? a.altFine[a.iApo] : a.apo], cursor });
+  drawChart($("cVit"), p.map((q, i) => [q.t - t0, a.vit[i]]), { color: "--s-vit", xLabel: "s", minRange: 5, zero: true, cursor });
+  if (a.amax !== null) drawChart($("cAcc"), p.map((q, i) => [q.t - t0, a.acc[i]]), { color: "--s-acc", xLabel: "s", minRange: 1, zero: true, cursor });
+}
+function onChartTouch(ev) {
+  const c = ev.currentTarget; if (!c._map || !current) return;
+  const r = c.getBoundingClientRect(), x = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
+  const m = c._map, t = m.xMin + (x - m.L) / m.w * (m.xMax - m.xMin);
+  const p = current.points, t0 = p[0].t;
+  let best = 0; for (let i = 1; i < p.length; i++) if (Math.abs(p[i].t - t0 - t) < Math.abs(p[best].t - t0 - t)) best = i;
+  const q = p[best], a = currentAn;
+  $("cursorInfo").textContent = `t = ${fmt(q.t - t0, 2)} s · altitude ${fmt(q.alt)} m · vitesse ${fmt(a.vit[best], 1)} m/s` + (a.acc[best] !== null ? ` · accélération ${fmt(a.acc[best], 2)} g` : "");
+  redrawAnalysis(q.t - t0);
+  stop3D(); set3DIndex(best);   // la vue 3D suit le doigt sur les courbes
+}
+for (const id of ["cAlt", "cVit", "cAcc"]) { $(id).addEventListener("pointerdown", onChartTouch); $(id).addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") onChartTouch(e); }); }
+
+/* =====================================================================
+   Vue 3D du vol (canvas, projection perspective, sans bibliothèque)
+   Orientation : quaternion (w,x,y,z) de l'Ultimate 0.8, qui tourne un vecteur du repère
+   de la carte vers le repère du sol (Z vers le haut).
+   ===================================================================== */
+const V3_DEFAULT = { yaw: -0.7, pitch: 0.35, zoom: 1 };
+const v3 = { pts: null, iApo: 0, idx: 0, ...V3_DEFAULT, playing: false, hasQ: false };
+function qNorm(q) { const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return q.map(x => x / n); }
+function qRot(q, v) {
+  const [w, x, y, z] = q;
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+}
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+function build3D(f, an) {
+  const p = f.points, n = p.length;
+  const firstQ = p.find(x => x.q);
+  // axe de la fusée dans le repère de la carte : l'axe de la carte le plus vertical sur la rampe
+  let bodyAxis = [0, 0, 1];
+  if (firstQ) {
+    let best = -1;
+    for (const e of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+      const w = qRot(qNorm(firstQ.q), e);
+      if (Math.abs(w[2]) > best) { best = Math.abs(w[2]); bodyAxis = w[2] >= 0 ? e : e.map(c => -c); }
+    }
+  }
+  const side = bodyAxis[0] ? [0, 1, 0] : [1, 0, 0];   // axe perpendiculaire, pour voir le roulis
+  const out = []; let x = 0, y = 0;
+  for (let i = 0; i < n; i++) {
+    const q = p[i].q ? qNorm(p[i].q) : null;
+    const ax = q ? qRot(q, bodyAxis) : [0, 0, 1];
+    const sd = q ? qRot(q, side) : [1, 0, 0];
+    // dérive horizontale estimée pendant la montée : la fusée avance selon son axe
+    if (i > 0 && q) {
+      const dt = p[i].t - p[i - 1].t, vz = an.vit[i];
+      if (i <= an.iApo && vz !== null && vz > 0 && ax[2] > 0.25) { x += vz * ax[0] / ax[2] * dt; y += vz * ax[1] / ax[2] * dt; }
+    }
+    out.push({ t: p[i].t - p[0].t, x, y, z: p[i].alt, ax, sd, tilt: Math.acos(Math.max(-1, Math.min(1, ax[2]))) * 180 / Math.PI });
+  }
+  return { pts: out, hasQ: !!firstQ };
+}
+
+function setup3D(f, an) {
+  const b = build3D(f, an);
+  v3.pts = b.pts; v3.hasQ = b.hasQ; v3.iApo = an.iApo; v3.idx = an.iApo; stop3D();
+  $("note3d").textContent = b.hasQ
+    ? "Orientation mesurée par le gyroscope de l'altimètre. La dérive horizontale est estimée d'après l'inclinaison pendant la montée (pas de GPS) : c'est un ordre de grandeur, pas une position exacte. Sous parachute, la dérive due au vent n'est pas connue."
+    : "Ce vol ne contient pas l'orientation de la fusée (firmware sans gyroscope ou fichier ancien) : la fusée est représentée verticale, sans dérive horizontale.";
+  sync3DSlider(); draw3D();
+}
+
+function draw3D() {
+  const c = $("c3d"), P = v3.pts;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (!P || !W || !H) return;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+
+  const zMax = Math.max(10, ...P.map(p => p.z));
+  const hMax = Math.max(...P.map(p => Math.hypot(p.x, p.y)));
+  const S = Math.max(hMax * 1.3, zMax * 0.35);          // demi-côté de la grille au sol
+  const R = Math.max(zMax, 2 * S) * 1.9 / v3.zoom;       // distance de la caméra
+  const cz = zMax * 0.45;
+  const cyw = Math.cos(v3.yaw), syw = Math.sin(v3.yaw), cp = Math.cos(v3.pitch), sp = Math.sin(v3.pitch);
+  const foc = Math.min(W, H) * 1.15;
+  const proj = (X, Y, Z) => {
+    const x1 = X * cyw - Y * syw, y1 = X * syw + Y * cyw, z = Z - cz;
+    const depth = y1 * cp - z * sp, up = y1 * sp + z * cp, d = R + depth;
+    return d < R * 0.05 ? null : [W / 2 + x1 * foc / d, H * 0.55 - up * foc / d];
+  };
+  const line = (a, b, color, width, dash) => {
+    const A = proj(...a), B = proj(...b); if (!A || !B) return;
+    g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash || []);
+    g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); g.setLineDash([]);
+  };
+  g.lineCap = "round"; g.font = "12px system-ui,sans-serif";
+
+  // sol : grille
+  const step = niceStep(2 * S, 8), S2 = Math.ceil(S / step) * step;
+  for (let k = -S2; k <= S2 + 1e-9; k += step) {
+    line([k, -S2, 0], [k, S2, 0], "#b7c6d6", 1);
+    line([-S2, k, 0], [S2, k, 0], "#b7c6d6", 1);
+  }
+  const lab = proj(S2, -S2, 0); if (lab) { g.fillStyle = cssVar("--muted"); g.fillText(`carreaux de ${fmt(step)} m`, lab[0] + 6, lab[1]); }
+
+  // mât des altitudes
+  const zs = niceStep(zMax, 5);
+  line([0, 0, 0], [0, 0, Math.ceil(zMax / zs) * zs], "#8a98a8", 1.5);
+  g.fillStyle = cssVar("--muted"); g.textBaseline = "middle";
+  for (let z = zs; z <= zMax + zs; z += zs) { const A = proj(0, 0, z); if (A) { line([0, 0, z], [S2 * 0.04, 0, z], "#8a98a8", 1.5); g.fillText(`${fmt(z)} m`, A[0] + 8, A[1]); } }
+
+  // ombre de la trajectoire au sol
+  g.strokeStyle = "rgba(60,80,110,.25)"; g.lineWidth = 2; g.beginPath();
+  P.forEach((p, i) => { const A = proj(p.x, p.y, 0); if (A) i ? g.lineTo(...A) : g.moveTo(...A); }); g.stroke();
+
+  // trajectoire : parcourue (couleur), à venir (pâle)
+  for (let i = 1; i < P.length; i++) {
+    const done = i <= v3.idx, asc = i <= v3.iApo;
+    line([P[i - 1].x, P[i - 1].y, P[i - 1].z], [P[i].x, P[i].y, P[i].z],
+      done ? cssVar(asc ? "--s-alt" : "--s-vit") : "rgba(120,135,150,.35)", done ? 3 : 2);
+  }
+  // apogée
+  const pa = P[v3.iApo], A = proj(pa.x, pa.y, pa.z);
+  if (A) { g.fillStyle = cssVar("--s-alt"); g.beginPath(); g.arc(A[0], A[1], 5, 0, 7); g.fill(); g.fillStyle = "#16202b"; g.fillText(`Apogée ${fmt(pa.z)} m`, A[0] + 10, A[1] - 10); }
+
+  // fusée à l'instant choisi
+  const p = P[v3.idx], L = zMax * 0.09, ax = p.ax, sd = p.sd, sd2 = cross(ax, sd);
+  const at = (k, v = ax) => [p.x + v[0] * k, p.y + v[1] * k, p.z + v[2] * k];
+  line([p.x, p.y, p.z], [p.x, p.y, 0], "rgba(22,32,43,.35)", 1, [4, 4]);
+  const base = at(-L * 0.5), noseStart = at(L * 0.25), tip = at(L * 0.5);
+  line(base, tip, cssVar("--ps-navy"), 10);
+  line(base, noseStart, "#ffffff", 6);
+  line(noseStart, tip, cssVar("--ps-pink"), 6);
+  for (const [v, col] of [[sd, cssVar("--ps-pink")], [sd.map(x => -x), "#16202b"], [sd2, "#16202b"], [sd2.map(x => -x), "#16202b"]]) {
+    const f0 = base, f1 = [base[0] + v[0] * L * 0.16, base[1] + v[1] * L * 0.16, base[2] + v[2] * L * 0.16];
+    line(f0, f1, col, 4);
+  }
+
+  $("info3d").textContent = `t = ${fmt(p.t, 1)} s · altitude ${fmt(p.z)} m` +
+    (v3.hasQ ? ` · inclinaison ${fmt(p.tilt, 0)}° par rapport à la verticale · dérive estimée ${fmt(Math.hypot(p.x, p.y))} m` : "");
+}
+
+function sync3DSlider() { if (v3.pts) $("r3d").value = Math.round(v3.idx / Math.max(1, v3.pts.length - 1) * 1000); }
+function set3DIndex(i) { if (!v3.pts) return; v3.idx = Math.max(0, Math.min(v3.pts.length - 1, i)); sync3DSlider(); draw3D(); }
+function stop3D() { v3.playing = false; $("b3dPlay").textContent = "▶ Rejouer"; }
+function play3D() {
+  if (!v3.pts) return;
+  if (v3.playing) { stop3D(); return; }
+  v3.playing = true; $("b3dPlay").textContent = "⏸ Pause";
+  if (v3.idx >= v3.pts.length - 1) v3.idx = 0;
+  let tSim = v3.pts[v3.idx].t, last = performance.now();
+  const tick = (now) => {
+    if (!v3.playing) return;
+    const dt = (now - last) / 1000; last = now;
+    tSim += dt * (v3.idx < v3.iApo ? 1 : 4);           // temps réel à la montée, x4 sous parachute
+    let i = v3.idx; while (i < v3.pts.length - 1 && v3.pts[i + 1].t <= tSim) i++;
+    set3DIndex(i);
+    if (i >= v3.pts.length - 1) { stop3D(); return; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+(() => {
+  const c = $("c3d"); let drag = null; const touches = new Map();
+  c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]); drag = [e.clientX, e.clientY]; c.style.cursor = "grabbing"; });
+  c.addEventListener("pointermove", e => {
+    if (!touches.has(e.pointerId)) return;
+    const prev = touches.get(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size === 2) {           // pincer pour zoomer
+      const [a, b] = [...touches.values()], [pa, pb] = [prev, ...[...touches.entries()].filter(([k]) => k !== e.pointerId).map(([, v]) => v)];
+      const d1 = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]), d2 = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (d1 > 0) v3.zoom = Math.max(0.3, Math.min(8, v3.zoom * d2 / d1));
+    } else {
+      v3.yaw += (e.clientX - prev[0]) * 0.008;
+      v3.pitch = Math.max(-0.05, Math.min(1.5, v3.pitch + (e.clientY - prev[1]) * 0.008));
+    }
+    draw3D();
+  });
+  const up = e => { touches.delete(e.pointerId); c.style.cursor = "grab"; };
+  c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+  c.addEventListener("wheel", e => { e.preventDefault(); v3.zoom = Math.max(0.3, Math.min(8, v3.zoom * Math.exp(-e.deltaY * 0.0015))); draw3D(); }, { passive: false });
+  $("r3d").addEventListener("input", e => { stop3D(); set3DIndex(Math.round(e.target.value / 1000 * (v3.pts ? v3.pts.length - 1 : 0))); });
+  $("b3dPlay").onclick = play3D;
+  $("b3dZoomIn").onclick = () => { v3.zoom = Math.min(8, v3.zoom * 1.3); draw3D(); };
+  $("b3dZoomOut").onclick = () => { v3.zoom = Math.max(0.3, v3.zoom / 1.3); draw3D(); };
+  $("b3dReset").onclick = () => { Object.assign(v3, V3_DEFAULT); draw3D(); };
+})();
+
+/* =====================================================================
+   Export / import CSV
+   ===================================================================== */
+function exportCsv() {
+  if (!current) return;
+  const p = current.points, a = currentAn, t0 = p[0].t;
+  const rows = ["temps_s;altitude_m;vitesse_m_s;acceleration_g;ax_g;ay_g;az_g;temperature_C;pression_Pa;q0;q1;q2;q3"];
+  p.forEach((q, i) => rows.push([ (q.t - t0).toFixed(3), q.alt, a.vit[i] === null ? "" : a.vit[i].toFixed(2), a.acc[i] === null ? "" : a.acc[i].toFixed(3),
+    q.ax ?? "", q.ay ?? "", q.az ?? "", q.temp ?? "", q.pres ?? "", ...(q.q ? q.q.map(x => x.toFixed(4)) : ["", "", "", ""]) ].join(";").replace(/\./g, ",")));
+  const name = (current.name || `${current.model}-vol${current.boardFlight}`).replace(/[^\w\-]+/g, "_");
+  const el = document.createElement("a");
+  el.href = URL.createObjectURL(new Blob(["﻿" + rows.join("\r\n")], { type: "text/csv" }));
+  el.download = `${name}-${current.date.slice(0, 10)}.csv`; el.click();
+}
+function importCsv(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    const lines = String(rd.result).replace(/^﻿/, "").split(/\r?\n/).filter(Boolean);
+    const head = lines.shift().split(";");
+    const col = (n) => head.indexOf(n);
+    const num = (s) => s === undefined || s === "" ? null : parseFloat(s.replace(",", "."));
+    const pts = lines.map(l => { const c = l.split(";");
+      const q = col("q0") >= 0 ? ["q0", "q1", "q2", "q3"].map(n => num(c[col(n)])) : null;
+      return { t: num(c[col("temps_s")]), alt: num(c[col("altitude_m")]), ax: num(c[col("ax_g")]), ay: num(c[col("ay_g")]), az: num(c[col("az_g")]), temp: num(c[col("temperature_C")]), pres: num(c[col("pression_Pa")]),
+               q: q && q.every(x => x !== null) ? q : null }; })
+      .filter(p => p.t !== null && p.alt !== null);
+    if (!pts.length) { alertBox("Import impossible", "Ce fichier ne ressemble pas à un export de cette application."); return; }
+    const f = { id: "f" + Date.now(), date: new Date().toISOString(), name: file.name.replace(/\.csv$/i, ""), model: "Import", points: pts };
+    saveFlight(f); showFlight(f.id);
+  };
+  rd.readAsText(file);
+}
+
+/* =====================================================================
+   Réglages : calibration, effacement
+   ===================================================================== */
+async function calibrate() {
+  if (live) await toggleLive();
+  let done = 0, finished = false;
+  const body = `<p id="calMsg">Démarrage…</p><div class="prog"><div id="calBar"></div></div>
+    <p class="note">Posez la carte sur une face, ne la touchez plus jusqu'au « OK » sur son écran, puis tournez-la. Les 6 faces : écran en haut, écran en bas, et les 4 côtés (calez la carte contre un livre).</p>`;
+  const closed = dialog("Calibration de l'accéléromètre", body, [{ label: "Arrêter", value: "stop", cls: "danger" }]);
+  const FACES = { "X up": "côté X vers le haut", "X down": "côté X vers le bas", "Y up": "côté Y vers le haut", "Y down": "côté Y vers le bas", "Z up": "écran vers le haut", "Z down": "écran vers le bas" };
+  textListener = (line) => {
+    const m = line.match(/^([XYZ] (?:up|down)) OK \((\d)\/6\)/);
+    if (m) { done = +m[2]; $("calMsg").textContent = `${FACES[m[1]] || m[1]} : OK (${done}/6). Tournez la carte sur une autre face.`; $("calBar").style.width = (done / 6 * 100) + "%"; }
+    if (/Calibration saved/.test(line)) { finished = true; $("calMsg").innerHTML = "<b>Calibration enregistrée.</b>"; $("calBar").style.width = "100%"; setDlgButton("Fermer"); }
+    if (/Calibration failed/.test(line)) { finished = true; $("calMsg").innerHTML = `<span class="err"><b>Échec :</b> ${escapeHtml(line.replace(/^Calibration failed:?\s*/, ""))}</span>`; setDlgButton("Fermer"); }
+    if (/Calibration stopped/.test(line)) { finished = true; $("calMsg").textContent = "Calibration arrêtée."; setDlgButton("Fermer"); }
+    if (/^QMI8658 offset/.test(line)) $("calMsg").insertAdjacentHTML("beforeend", `<br><span class="note">${escapeHtml(line)}</span>`);
+  };
+  await command("j;", { idle: 300, expectNothing: true });
+  $("calMsg").textContent = "Posez la carte sur une première face.";
+  const v = await closed;
+  if (v === "stop" && !finished) { try { await transport.write(" "); } catch {} }
+  await sleep(500);
+  textListener = null;
+}
+function setDlgButton(label) { const b = $("dlgBtns").querySelector("button"); if (b) { b.textContent = label; b.className = "b primary"; } }
+
+/* ---------- Configuration du vol (protocole BearConsole2 : p,index,valeur,somme ; puis q) ---------- */
+// index 16 (altitude de fin) n'est plus utilisé : remplacé par l'arrêt sur données stables (index 40)
+let CFG = [15, 25, 27];
+function showConfig(cfg) {
+  // index 40 (arrêt sur données stables) : seulement si le firmware l'envoie
+  const has40 = !!(cfg && cfg.length > 41 && cfg[40] !== "" && !isNaN(parseInt(cfg[40], 10)));
+  CFG = has40 ? [15, 25, 27, 40] : [15, 25, 27];
+  $("cfgBox40").hidden = !has40;
+  // le firmware gère la configuration s'il renvoie une altitude de déclenchement (index 25) non nulle
+  const ok = cfg && isUltimate() && parseInt(cfg[25], 10) > 0;
+  $("cfgForm").hidden = !ok;
+  $("cfgNote").textContent = !cfg ? "Configuration illisible." :
+    ok ? "Valeurs lues dans l'altimètre. Modifiez-les puis enregistrez." :
+    "Le firmware de cet altimètre ne permet pas de modifier sa configuration (il faut le firmware Ultimate modifié).";
+  if (ok) for (const i of CFG) $("cfg" + i).value = parseInt(cfg[i], 10);
+  // texte de l'onglet Altimètre : valeur réelle lue dans la carte (20 m fixes sur les firmwares d'origine)
+  const lift = ok ? parseInt(cfg[25], 10) : (cfg ? 20 : null);
+  $("liftoffNote").textContent = lift
+    ? `L'enregistrement d'un vol démarre automatiquement au-delà de ${lift} m (altitude de déclenchement${ok ? " réglée dans l'altimètre" : " fixée par ce firmware"}).`
+    : "L'enregistrement d'un vol démarre automatiquement au-delà de l'altitude de déclenchement réglée dans l'altimètre.";
+}
+async function readConfig() {
+  const c = await command("b;");
+  showConfig(c.lines.find(f => f[0] === "alticonfig"));
+}
+async function saveConfig() {
+  for (const i of CFG) {
+    const el = $("cfg" + i);
+    if (!el.checkValidity() || el.value === "") { await alertBox("Valeur incorrecte", `« ${el.closest("label").querySelector(".l").textContent} » doit être comprise entre ${el.min} et ${el.max}.`); el.focus(); return; }
+  }
+  if (live) await toggleLive();
+  for (const i of CFG) {
+    const v = String(parseInt($("cfg" + i).value, 10));
+    let sum = 0; for (const b of enc.encode(String(i) + v)) sum += b;
+    const r = await command(`p,${i},${v},${sum % 256};`, { idle: 1500 });
+    if (r.status !== "OK") { await alertBox("Configuration refusée", `L'altimètre a refusé le réglage n° ${i} (réponse : ${r.status}). Rien n'a été enregistré.`); await readConfig(); return; }
+  }
+  const q = await command("q;", { idle: 2000 });
+  await readConfig();
+  await alertBox(q.status === "OK" ? "Configuration enregistrée" : "Enregistrement incertain",
+    q.status === "OK" ? "Les nouveaux réglages sont enregistrés dans l'altimètre et seront utilisés au prochain vol." : "L'altimètre n'a pas confirmé l'enregistrement. Vérifiez les valeurs relues.");
+}
+async function defaultConfig() {
+  if (!await confirmBox("Revenir aux valeurs par défaut ?", "Déclenchement 20 m, durée max 120 s, 5 mesures pour l'apogée, arrêt après 3 s au sol sans bouger.", "Rétablir")) return;
+  await command("d;", { idle: 2000 });
+  await readConfig();
+}
+
+async function deleteLast() {
+  if (!await confirmBox("Effacer le dernier vol ?", "Le dernier vol enregistré dans l'altimètre sera définitivement effacé.", "Effacer")) return;
+  await command("x;", { idle: 1500, expectNothing: true });
+  await refreshFlights();
+}
+async function deleteAll() {
+  if (!await confirmBox("Effacer tous les vols ?", "Tous les vols de l'altimètre seront définitivement effacés. Les vols déjà téléchargés sur la tablette sont conservés.", "Tout effacer")) return;
+  await command("e;", { idle: 3000, expectNothing: true });
+  await refreshFlights();
+}
+
+/* =====================================================================
+   Interface
+   ===================================================================== */
+function showPage(id) {
+  document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === id));
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.page === id));
+  if (id === "pAnalyse") requestAnimationFrame(() => { redrawAnalysis(null); draw3D(); });
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => showPage(b.dataset.page));
+$("btnConnect").onclick = connect;
+$("btnDisconnect").onclick = disconnect;
+$("btnLive").onclick = toggleLive;
+$("btnRefresh").onclick = refreshFlights;
+$("btnCsv").onclick = exportCsv;
+$("fileImport").onchange = (e) => { if (e.target.files[0]) importCsv(e.target.files[0]); e.target.value = ""; };
+$("btnCalib").onclick = calibrate;
+$("btnDelLast").onclick = deleteLast;
+$("btnCfgSave").onclick = saveConfig;
+$("btnCfgReload").onclick = readConfig;
+$("btnCfgDefault").onclick = defaultConfig;
+$("btnDelAll").onclick = deleteAll;
+$("btnLogClear").onclick = () => { $("log").innerHTML = ""; rawLog = ""; };
+$("btnLogSave").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rawLog], { type: "text/plain" })); a.download = "journal-altimetre.txt"; a.click(); };
+if (hasUsb) navigator.usb.addEventListener("disconnect", () => { if (transport && transport.kind === "WebUSB") disconnect(); });
+if (hasSerial) navigator.serial.addEventListener("disconnect", () => { if (transport && transport.kind === "Web Serial") disconnect(); });
+window.addEventListener("resize", () => { redrawAnalysis(null); draw3D(); });
+renderSaved();
+drawChart($("cLive"), [], { xMin: -60, xMax: 0, xLabel: "s", minRange: 4 });
+</script>
+</body>
+</html>

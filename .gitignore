@@ -1,0 +1,11 @@
+# Firmwares : sources et binaires dérivés des projets de Boris du Reau (sans licence publique).
+# Gardés en local en attendant son accord pour les redistribuer.
+firmware-ultimate-0.8-by-PSOC/
+firmware-ttgo-n8/
+diagnostic-i2c/
+
+# Données de test et fichiers de travail
+vols-test-etage.txt
+vol-test-etage-corrige.csv
+Logo PSO couleur fond blanc sans slogan_PNG.png
+.claude/

@@ -1,0 +1,17 @@
+{
+  "name": "Altimètre fusée – Planète Sciences Occitanie",
+  "short_name": "Altimètre",
+  "description": "Connexion USB aux altimètres de fusées miniatures : mesure en direct, téléchargement et analyse des vols, configuration.",
+  "lang": "fr",
+  "start_url": "./altimetre.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f7fb",
+  "theme_color": "#003366",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
