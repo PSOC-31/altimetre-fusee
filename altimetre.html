@@ -12,7 +12,27 @@
 <meta name="mobile-web-app-capable" content="yes">
 <script>
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
-    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(e => console.warn("Service worker :", e)));
+    window.addEventListener("load", () => {
+      // Nouvelle version installée pendant que la page est ouverte : on propose de recharger
+      // (sinon elle ne s'afficherait qu'au lancement suivant de l'application).
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!hadController || document.getElementById("updBar")) return;
+        const bar = document.createElement("div");
+        bar.id = "updBar";
+        bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:1000;display:flex;gap:12px;align-items:center;justify-content:space-between;" +
+          "padding:12px 16px;border-radius:12px;background:#003366;color:#fff;box-shadow:0 4px 24px rgba(0,51,102,.35);font:inherit";
+        bar.innerHTML = `<span>Nouvelle version de l'application disponible.</span>`;
+        const btn = document.createElement("button");
+        btn.className = "b primary"; btn.textContent = "Recharger";
+        btn.onclick = () => location.reload();
+        bar.appendChild(btn);
+        document.body.appendChild(bar);
+      });
+      navigator.serviceWorker.register("sw.js")
+        .then((r) => r.update())   // vérifie tout de suite s'il existe une nouvelle version
+        .catch(e => console.warn("Service worker :", e));
+    });
 </script>
 <!-- polices de la charte (comme le portail) ; hors ligne, la police système prend le relais -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -315,7 +335,7 @@ const confirmBox = (t, m, ok) => dialog(t, `<p>${m}</p>`, [{ label: "Annuler", v
    DTR activé, RTS désactivé : évite les séquences qui redémarrent l'ESP32.
    ===================================================================== */
 const hasUsb = "usb" in navigator, hasSerial = "serial" in navigator;
-const APP_VERSION = "4 (1er décembre)";   // à augmenter avec VERSION dans sw.js
+const APP_VERSION = "5 (1er décembre)";   // à augmenter avec VERSION dans sw.js
 $("support").textContent = `Application version ${APP_VERSION}. Ce navigateur : WebUSB ${hasUsb ? "oui" : "non"}, Web Serial ${hasSerial ? "oui" : "non"}` +
   (/Android/i.test(navigator.userAgent) ? ", Android : connexion par WebUSB en mode automatique." : ".") +
   (window.isSecureContext ? "" : " Page non sécurisée : ouvrez-la en https:// pour accéder à l'USB.");
