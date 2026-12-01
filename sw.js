@@ -1,9 +1,9 @@
 // Service worker : l'application fonctionne sans réseau sur le terrain.
-// - Fichiers de l'application : servis depuis le cache, mis à jour en arrière-plan
-//   (la nouvelle version s'affiche au lancement suivant).
+// - Fichiers de l'application : servis depuis le cache, mis à jour en arrière-plan.
+//   Quand une nouvelle VERSION s'installe, la page ouverte propose de recharger.
 // - Polices Google (Outfit, Lora) : gardées en cache après la première visite en ligne.
 // Changer VERSION pour forcer le renouvellement complet du cache.
-const VERSION = "altimetre-v4";
+const VERSION = "altimetre-v5";
 const APP = [
   "./",
   "./altimetre.html",
@@ -16,7 +16,11 @@ const APP = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(APP)).then(() => self.skipWaiting()));
+  // cache: "reload" : télécharge depuis le serveur, sans reprendre une copie du cache HTTP du navigateur
+  // (GitHub Pages la garde 10 min : le nouveau cache aurait pu recevoir l'ancienne version de l'application)
+  e.waitUntil(caches.open(VERSION)
+    .then((c) => c.addAll(APP.map((u) => new Request(u, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -39,7 +43,8 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: sameOrigin });
-      const network = fetch(req)
+      // fichiers de l'application : revalidés auprès du serveur (cache HTTP ignoré s'il a changé)
+      const network = fetch(sameOrigin ? new Request(req.url, { cache: "no-cache", credentials: "same-origin" }) : req)
         .then((res) => { if (res && (res.ok || res.type === "opaque")) cache.put(req, res.clone()); return res; })
         .catch(() => null);
       if (cached) { e.waitUntil(network); return cached; }
