@@ -205,6 +205,15 @@
         <label class="b" style="display:inline-flex;align-items:center;cursor:pointer">Importer un CSV<input type="file" id="fileImport" accept=".csv,text/csv" hidden></label>
       </div>
     </section>
+    <section>
+      <h2>Sauvegarde des vols</h2>
+      <p class="note">Les vols ne sont gardés que dans le navigateur de cette tablette : effacer les données de Chrome ou changer de tablette les ferait disparaître. La sauvegarde met tous les vols dans un seul fichier ; la restauration les ajoute aux vols présents, sans doublon.</p>
+      <div class="row">
+        <button class="b primary" id="btnBackup">Sauvegarder tous les vols</button>
+        <label class="b" style="display:inline-flex;align-items:center;cursor:pointer">Restaurer une sauvegarde<input type="file" id="fileRestore" accept=".json,application/json" hidden></label>
+      </div>
+      <p class="note" id="backupInfo"></p>
+    </section>
   </div>
 
   <!-- ===================== ANALYSE ===================== -->
@@ -368,7 +377,7 @@ const confirmBox = (t, m, ok) => dialog(t, `<p>${m}</p>`, [{ label: "Annuler", v
    DTR activé, RTS désactivé : évite les séquences qui redémarrent l'ESP32.
    ===================================================================== */
 const hasUsb = "usb" in navigator, hasSerial = "serial" in navigator;
-const APP_VERSION = "6 (1er décembre)";   // à augmenter avec VERSION dans sw.js
+const APP_VERSION = "7 (1er décembre)";   // à augmenter avec VERSION dans sw.js
 $("support").textContent = `Application version ${APP_VERSION}. Ce navigateur : WebUSB ${hasUsb ? "oui" : "non"}, Web Serial ${hasSerial ? "oui" : "non"}` +
   (/Android/i.test(navigator.userAgent) ? ", Android : connexion par WebUSB en mode automatique." : ".") +
   (window.isSecureContext ? "" : " Page non sécurisée : ouvrez-la en https:// pour accéder à l'USB.");
@@ -1019,12 +1028,58 @@ function drawChart(canvas, data, opt = {}) {
 const STORE = "altimetre-vols-v1";
 function loadAll() { try { return JSON.parse(localStorage.getItem(STORE) || "[]"); } catch { return []; } }
 function saveAll(list) {
-  try { localStorage.setItem(STORE, JSON.stringify(list)); }
-  catch { alertBox("Mémoire pleine", "La tablette ne peut plus stocker de vols : supprimez-en quelques-uns (après les avoir exportés en CSV)."); }
+  try { localStorage.setItem(STORE, JSON.stringify(list)); return true; }
+  catch { alertBox("Mémoire pleine", "La tablette ne peut plus stocker de vols : faites une sauvegarde de tous les vols, puis supprimez-en quelques-uns."); return false; }
+}
+
+/* ---------- Sauvegarde / restauration de tous les vols (fichier .json) ----------
+   Les vols ne sont gardés que dans le navigateur : effacer les données de Chrome ou
+   changer de tablette les ferait disparaître. La sauvegarde est un fichier unique,
+   que la restauration ajoute aux vols présents (sans doublon). */
+const BACKUP_KEY = "altimetre-derniere-sauvegarde";
+function renderBackupInfo() {
+  const list = loadAll(), n = list.length, last = localStorage.getItem(BACKUP_KEY);
+  const newer = last ? list.filter(f => String(f.date) > last).length : n;
+  $("backupInfo").textContent = !n ? "" :
+    !last ? `${n} vol(s) sur cette tablette, jamais sauvegardé(s) : pensez à faire une sauvegarde.` :
+    `Dernière sauvegarde : ${new Date(last).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` +
+    (newer ? ` · ${newer} vol(s) téléchargé(s) depuis, pas encore sauvegardé(s).` : ".");
+}
+function backupAll() {
+  const list = loadAll();
+  if (!list.length) { alertBox("Rien à sauvegarder", "Aucun vol n'est enregistré sur cette tablette."); return; }
+  const now = new Date();
+  const data = { app: "altimetre-fusee", format: 1, exported: now.toISOString(), appVersion: APP_VERSION, flights: list };
+  const el = document.createElement("a");
+  el.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+  el.download = `vols-altimetre-${now.toISOString().slice(0, 10)}.json`; el.click();
+  setTimeout(() => URL.revokeObjectURL(el.href), 10000);
+  localStorage.setItem(BACKUP_KEY, now.toISOString());
+  renderBackupInfo();
+  alertBox("Sauvegarde créée", `${list.length} vol(s) enregistré(s) dans le fichier « ${el.download} » (dossier Téléchargements). Copiez-le sur un ordinateur ou un cloud pour le garder en lieu sûr.`);
+}
+function restoreAll(file) {
+  const rd = new FileReader();
+  rd.onload = async () => {
+    let data;
+    try { data = JSON.parse(rd.result); } catch { data = null; }
+    const flights = Array.isArray(data) ? data : data && Array.isArray(data.flights) ? data.flights : null;
+    const valid = flights && flights.filter(f => f && typeof f.id === "string" && Array.isArray(f.points) && f.points.length);
+    if (!valid || !valid.length) { alertBox("Restauration impossible", "Ce fichier n'est pas une sauvegarde de vols de cette application."); return; }
+    const list = loadAll(), known = new Set(list.map(f => f.id));
+    const added = valid.filter(f => !known.has(f.id));
+    if (!added.length) { alertBox("Rien de nouveau", `Les ${valid.length} vol(s) de cette sauvegarde sont déjà sur la tablette.`); return; }
+    const merged = list.concat(added).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    if (!saveAll(merged)) return;
+    renderSaved();
+    alertBox("Vols restaurés", `${added.length} vol(s) ajouté(s)` + (valid.length > added.length ? `, ${valid.length - added.length} déjà présent(s).` : "."));
+  };
+  rd.readAsText(file);
 }
 function saveFlight(f) { const list = loadAll(); list.unshift(f); saveAll(list); renderSaved(); }
 function renderSaved() {
   const tb = $("tSaved"), list = loadAll(); tb.innerHTML = "";
+  renderBackupInfo();
   if (!list.length) { tb.innerHTML = `<tr><td class="note" colspan="4">Aucun vol téléchargé pour l'instant.</td></tr>`; return; }
   for (const f of list) {
     const a = f.points.length ? Math.max(...f.points.map(p => p.alt)) : null;
@@ -1407,6 +1462,8 @@ $("btnLive").onclick = toggleLive;
 $("btnRefresh").onclick = refreshFlights;
 $("btnCsv").onclick = exportCsv;
 $("fileImport").onchange = (e) => { if (e.target.files[0]) importCsv(e.target.files[0]); e.target.value = ""; };
+$("btnBackup").onclick = backupAll;
+$("fileRestore").onchange = (e) => { if (e.target.files[0]) restoreAll(e.target.files[0]); e.target.value = ""; };
 $("btnCalib").onclick = calibrate;
 $("btnDelLast").onclick = deleteLast;
 $("btnCfgSave").onclick = saveConfig;
