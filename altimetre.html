@@ -274,7 +274,8 @@ const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const fmt = (v, d = 0) => (v === null || v === undefined || !isFinite(v)) ? "–" : (Math.abs(v) < 0.5 * Math.pow(10, -d) ? 0 : v).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
-const KNOWN_VIDS = [0x303A, 0x239A];
+const BR_VID = 0x2E8A;   // Raspberry Pi RP2040 (BR Micro-Avionic sous MicroPython)
+const KNOWN_VIDS = [0x303A, 0x239A, BR_VID];
 
 let rawLog = "";
 function log(text, kind) {
@@ -314,7 +315,7 @@ const confirmBox = (t, m, ok) => dialog(t, `<p>${m}</p>`, [{ label: "Annuler", v
    DTR activé, RTS désactivé : évite les séquences qui redémarrent l'ESP32.
    ===================================================================== */
 const hasUsb = "usb" in navigator, hasSerial = "serial" in navigator;
-const APP_VERSION = "3 (1er décembre)";   // à augmenter avec VERSION dans sw.js
+const APP_VERSION = "4 (1er décembre)";   // à augmenter avec VERSION dans sw.js
 $("support").textContent = `Application version ${APP_VERSION}. Ce navigateur : WebUSB ${hasUsb ? "oui" : "non"}, Web Serial ${hasSerial ? "oui" : "non"}` +
   (/Android/i.test(navigator.userAgent) ? ", Android : connexion par WebUSB en mode automatique." : ".") +
   (window.isSecureContext ? "" : " Page non sécurisée : ouvrez-la en https:// pour accéder à l'USB.");
@@ -402,6 +403,7 @@ function checksumOk(body) {
 }
 
 function onData(text) {
+  if (rawSink) { rawSink(text); return; }   // BR Micro-Avionic en mode raw REPL
   rxBuf += text;
   let i;
   while ((i = rxBuf.indexOf("\n")) >= 0) {
@@ -412,6 +414,7 @@ function onData(text) {
 }
 
 function handleLine(line) {
+  if (isBR() && brHandleLine(line)) return;
   if (!line.startsWith("$")) {
     log(line);
     if (textListener) textListener(line);
@@ -462,8 +465,9 @@ function command(cmd, { idle = 2500, onLine = null, expectNothing = false } = {}
 /* =====================================================================
    Connexion et identification
    ===================================================================== */
-const board = { model: null, version: null, flights: null, nbrRaw: null };
+const board = { model: null, version: null, flights: null, nbrRaw: null, proto: null };
 const isUltimate = () => (board.model || "").startsWith("Ultimate");
+const isBR = () => board.proto === "mpy";   // BR Micro-Avionic : MicroPython, pas de protocole « $ »
 
 async function connect() {
   const mode = $("optMode").value;
@@ -480,9 +484,10 @@ async function connect() {
     transport = null; return;
   }
   log(`Connecté (${transport.kind})`, "sys");
+  board.proto = transport.vid === BR_VID ? "mpy" : "bear";
   setConnected(true);
   await sleep(400);
-  await identify();
+  if (isBR()) await brIdentify(); else await identify();
 }
 
 async function identify() {
@@ -512,21 +517,26 @@ function flightIndexes(nbr) {
   const out = []; for (let i = 0; i < nbr; i++) out.push(i); return out;
 }
 
+function renderBoardFlights(idx, download) {
+  $("kFlights").textContent = idx === null ? "?" : idx.length;
+  const tb = $("tBoard"); tb.innerHTML = "";
+  if (!idx || !idx.length) { tb.innerHTML = `<tr><td class="note" colspan="2">Aucun vol dans l'altimètre.</td></tr>`; return; }
+  for (const n of idx) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>Vol n° ${n}</td><td style="text-align:right"><button class="b primary">Télécharger</button></td>`;
+    tr.querySelector("button").onclick = () => download(n);
+    tb.appendChild(tr);
+  }
+}
+
 async function refreshFlights() {
+  if (isBR()) return brRefreshFlights();
   const r = await command("n;");
   const f = r.lines.find(l => l[0] === "nbrOfFlight");
   board.nbrRaw = f ? parseInt(f[1], 10) : null;
   const idx = board.nbrRaw === null ? [] : flightIndexes(board.nbrRaw);
   board.flights = idx;
-  $("kFlights").textContent = board.nbrRaw === null ? "?" : idx.length;
-  const tb = $("tBoard"); tb.innerHTML = "";
-  if (!idx.length) { tb.innerHTML = `<tr><td class="note" colspan="2">Aucun vol dans l'altimètre.</td></tr>`; return; }
-  for (const n of idx) {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>Vol n° ${n}</td><td style="text-align:right"><button class="b primary">Télécharger</button></td>`;
-    tr.querySelector("button").onclick = () => downloadFlight(n);
-    tb.appendChild(tr);
-  }
+  renderBoardFlights(board.nbrRaw === null ? null : idx, downloadFlight);
 }
 
 function setConnected(on) {
@@ -539,7 +549,10 @@ function setConnected(on) {
 }
 
 async function disconnect() {
-  if (transport) { const t = transport; transport = null; try { await t.write("y0;"); } catch {} await t.close(); }
+  // BR Micro-Avionic : rien à envoyer, son programme de vol tourne déjà (relancé après chaque opération)
+  if (transport) { const t = transport; transport = null; if (!isBR()) { try { await t.write("y0;"); } catch {} } await t.close(); }
+  if (rawWaiter) rawWaiter.fail(new Error("altimètre déconnecté"));
+  rawSink = null; rxBuf = ""; board.proto = null; brLive.p0 = null;
   if (pending) { const p = pending; pending = null; clearTimeout(p.timer); p.resolve({ status: "error", lines: p.lines }); }
   setConnected(false);
   log("Déconnecté", "sys");
@@ -573,7 +586,8 @@ function onTelemetry(f) {
 
 async function toggleLive() {
   live = !live;
-  await command(live ? "y1;" : "y0;", { idle: 1000 });
+  if (isBR()) { liveSeries.length = 0; brLive.p0 = null; brLive.apo = null; }   // le programme de vol envoie ses mesures en continu
+  else await command(live ? "y1;" : "y0;", { idle: 1000 });
   $("btnLive").textContent = live ? "Arrêter la mesure en direct" : "Démarrer la mesure en direct";
 }
 
@@ -616,6 +630,242 @@ function parseFlight(rows, meta) {
 }
 
 /* =====================================================================
+   BR Micro-Avionic (BerryRocket) : RP2040 sous MicroPython
+   Le programme de vol (main.py) affiche une mesure toutes les 0,1 s :
+     Time: 22.42 s | AccY: -0.26 g | Baro: 1010.91 mBar | Temperature: 28.33 dC
+   et, après détection du décollage (|AccY| > 2 g), ajoute ces lignes à data.txt,
+   chaque vol commençant par « Takeoff detected, start recording... ».
+   Pour lire ou effacer data.txt, on interrompt main.py (Ctrl-C), on passe en
+   « raw REPL » (Ctrl-A), on exécute un petit programme, puis on relance main.py
+   (Ctrl-B, Ctrl-D) : la carte reste prête à voler même si on débranche sans
+   appuyer sur « Déconnecter ».
+   ===================================================================== */
+const BR_LINE = /Time:\s*(-?[\d.]+)\s*s\s*\|\s*AccY:\s*(-?[\d.]+)\s*g\s*\|\s*Baro:\s*(-?[\d.]+)\s*mBar\s*\|\s*Temperature:\s*(-?[\d.]+)/;
+const brAlt = (pa, p0) => 44330 * (1 - Math.pow(pa / p0, 1 / 5.255));
+let rawSink = null, rawBuf = "", rawWaiter = null;
+const brLive = { p0: null, apo: null, flying: false };
+
+// Attend `marker` dans le flux brut ; `idle` = délai max sans nouvelle donnée (ms)
+function rawWaitFor(marker, idle, onProgress) {
+  return new Promise((resolve, reject) => {
+    let timer;
+    const w = {
+      check() {
+        if (onProgress) onProgress(rawBuf.length);
+        const i = rawBuf.indexOf(marker);
+        if (i < 0) { clearTimeout(timer); timer = setTimeout(() => w.fail(new Error("la carte ne répond pas")), idle); return; }
+        clearTimeout(timer); rawWaiter = null;
+        const out = rawBuf.slice(0, i); rawBuf = rawBuf.slice(i + marker.length); resolve(out);
+      },
+      fail(e) { clearTimeout(timer); if (rawWaiter === w) rawWaiter = null; reject(e); },
+    };
+    rawWaiter = w; w.check();
+  });
+}
+function rawFeed(text) { rawBuf += text; if (rawWaiter) rawWaiter.check(); }
+
+async function brEnter() {
+  rawSink = rawFeed; rawBuf = ""; rxBuf = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await transport.write("\r\x03\x03");          // interrompt main.py
+    await sleep(250);
+    rawBuf = "";
+    await transport.write("\r\x01");              // raw REPL
+    try { await rawWaitFor("raw REPL; CTRL-B to exit\r\n>", 2500); return; } catch {}
+  }
+  throw new Error("la carte ne passe pas en mode commande (raw REPL)");
+}
+async function brExec(code, { idle = 5000, onProgress = null } = {}) {
+  rawBuf = "";
+  const data = code + "\x04";
+  for (let i = 0; i < data.length; i += 128) { await transport.write(data.slice(i, i + 128)); await sleep(5); }
+  await rawWaitFor("OK", 3000);
+  const out = await rawWaitFor("\x04", idle, onProgress);
+  const err = await rawWaitFor("\x04>", idle);
+  if (err.trim()) throw new Error(err.trim().split("\n").pop());
+  return out;
+}
+async function brLeave() {
+  try { await transport.write("\x02"); await sleep(150); await transport.write("\x04"); } catch {}   // relance main.py
+  await sleep(300);
+  rawSink = null; rawBuf = ""; brLive.p0 = null; brLive.flying = false;
+}
+// Exécute fn entre interruption et relance du programme de vol, à la suite des autres commandes
+function brSession(fn) {
+  const run = async () => {
+    if (!transport) throw new Error("altimètre non connecté");
+    await brEnter();
+    try { return await fn(); } finally { if (transport) await brLeave(); }
+  };
+  const r = queue.then(run, run);
+  queue = r.catch(() => {});
+  return r;
+}
+
+// Lignes reçues pendant que main.py tourne : mesures (direct) et décollage
+function brHandleLine(line) {
+  const m = line.match(BR_LINE);
+  if (m) {
+    if (!live) return true;
+    const pa = parseFloat(m[3]) * 100;
+    if (brLive.p0 === null) brLive.p0 = pa;
+    const alt = brAlt(pa, brLive.p0);
+    brLive.apo = brLive.apo === null ? alt : Math.max(brLive.apo, alt);
+    $("lAlt").textContent = fmt(alt, 1);
+    $("lApo").textContent = fmt(brLive.apo, 1);
+    $("lAcc").textContent = fmt(parseFloat(m[2]), 2);
+    $("lTemp").textContent = fmt(parseFloat(m[4]), 1);
+    $("lState").textContent = brLive.flying ? "Enregistre" : "Au sol";
+    liveSeries.push({ t: performance.now() / 1000, a: alt });
+    const cut = performance.now() / 1000 - 60;
+    while (liveSeries.length && liveSeries[0].t < cut) liveSeries.shift();
+    drawChart($("cLive"), liveSeries.map(p => [p.t - cut - 60, p.a]), { color: "--s-alt", xLabel: "s", minRange: 4, xMin: -60, xMax: 0 });
+    return true;
+  }
+  if (/Takeoff detected/.test(line)) { brLive.flying = true; log(line, "sys"); return true; }
+  return false;
+}
+
+// Liste des vols : position de chaque vol dans data.txt (ligne « Takeoff »)
+const BR_SCAN = `import os
+print('V',os.uname().release)
+try:
+ print('M','BerryRocket' in open('main.py').read())
+except OSError:
+ print('M',False)
+try:
+ f=open('data.txt','rb')
+except OSError:
+ f=None
+if f:
+ p=0;c=-1
+ while 1:
+  l=f.readline()
+  if not l:break
+  if l.startswith(b'Takeoff') or (c<0 and l.startswith(b'Time')):
+   if c>=0:print('N',c)
+   print('F',p);c=0
+  if l.startswith(b'Time'):c+=1
+  p+=len(l)
+ if c>=0:print('N',c)
+ print('E',p)
+ f.close()
+`;
+async function brScan() {
+  const out = await brExec(BR_SCAN, { idle: 30000 });
+  const r = { release: null, berry: false, flights: [] };
+  let end = 0;
+  for (const l of out.split(/\r?\n/)) {
+    const [k, v] = l.trim().split(" ");
+    if (k === "V") r.release = v;
+    else if (k === "M") r.berry = v === "True";
+    else if (k === "F") r.flights.push({ start: +v, end: null, n: 0 });
+    else if (k === "N") r.flights[r.flights.length - 1].n = +v;
+    else if (k === "E") end = +v;
+  }
+  r.flights.forEach((f, i) => f.end = i + 1 < r.flights.length ? r.flights[i + 1].start : end);
+  r.flights = r.flights.filter(f => f.n > 0 || f.end > f.start);
+  return r;
+}
+
+async function brIdentify() {
+  let s;
+  try { s = await brSession(brScan); }
+  catch (e) { $("conn").textContent = "Connecté, pas de réponse"; log("BR Micro-Avionic : " + e.message, "err"); return; }
+  board.model = s.berry ? "BR Micro-Avionic" : "Carte MicroPython";
+  board.version = s.release ? `MicroPython ${s.release}` : "?";
+  $("kModel").textContent = board.model;
+  $("kVersion").textContent = board.version;
+  $("conn").textContent = board.model;
+  $("kBat").hidden = true;
+  $("btnCalib").disabled = true;
+  $("cfgForm").hidden = true;
+  $("cfgNote").textContent = "La BR Micro-Avionic n'a pas de réglage modifiable depuis l'application : le décollage est détecté au-delà de 2 g sur l'axe Y de la carte (valeur fixée dans son programme main.py).";
+  $("liftoffNote").textContent = "L'enregistrement d'un vol démarre automatiquement quand l'accélération sur l'axe Y de la carte dépasse 2 g : alignez l'axe Y avec l'axe de la fusée.";
+  if (!s.berry) log("main.py ne contient pas le programme BerryRocket : les vols sont cherchés quand même dans data.txt.", "sys");
+  brShowFlights(s.flights);
+}
+function brShowFlights(list) {
+  board.flights = list; board.nbrRaw = list.length;
+  renderBoardFlights(list.map((_, i) => i + 1), brDownloadFlight);
+}
+async function brRefreshFlights() {
+  try { brShowFlights((await brSession(brScan)).flights); }
+  catch (e) { await alertBox("Lecture impossible", e.message); }
+}
+
+async function brDownloadFlight(n) {
+  const fl = board.flights && board.flights[n - 1];
+  if (!fl) return;
+  const len = fl.end - fl.start;
+  $("dlProg").hidden = false; $("dlProg").firstElementChild.style.width = "5%";
+  $("dlInfo").textContent = `Téléchargement du vol n° ${n}…`;
+  let text;
+  try {
+    text = await brSession(async () => {
+      // relit le plan du fichier : il a pu changer (vol enregistré entre-temps)
+      const now = (await brScan()).flights[n - 1];
+      if (!now || now.start !== fl.start) throw new Error("la liste des vols a changé : appuyez sur « Actualiser ».");
+      const hex = await brExec(`import ubinascii
+f=open('data.txt','rb');f.seek(${now.start});n=${now.end - now.start}
+while n>0:
+ b=f.read(min(n,768))
+ if not b:break
+ n-=len(b);print(ubinascii.hexlify(b).decode())
+f.close()
+`, { idle: 8000, onProgress: (k) => { $("dlProg").firstElementChild.style.width = Math.min(98, 5 + k / (2.02 * len) * 93) + "%"; } });
+      const h = hex.replace(/[^0-9a-f]/gi, "");
+      const bytes = new Uint8Array(h.length / 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(h.substr(i * 2, 2), 16);
+      return new TextDecoder().decode(bytes);
+    });
+  } catch (e) {
+    $("dlProg").hidden = true;
+    $("dlInfo").textContent = `Le vol n° ${n} n'a pas pu être lu : ${e.message}`;
+    return;
+  }
+  $("dlProg").hidden = true;
+  const flight = brParseFlight(text, { model: board.model, version: board.version, boardFlight: n });
+  if (!flight.points.length) { $("dlInfo").textContent = `Le vol n° ${n} est vide.`; return; }
+  saveFlight(flight);
+  $("dlInfo").textContent = `Vol n° ${n} téléchargé : ${flight.points.length} points.`;
+  showFlight(flight.id);
+}
+
+// Points {t (s), alt (m, relative à la pression au décollage), temp, pres (Pa), ay (g)}
+function brParseFlight(text, meta) {
+  const rows = [];
+  for (const l of text.split(/\r?\n/)) {
+    const m = l.match(BR_LINE);
+    if (m) rows.push({ t: +m[1], ay: +m[2], pres: +m[3] * 100, temp: +m[4] });
+  }
+  const p0 = rows.length ? rows[0].pres : 101325;
+  const pts = rows.map(r => ({ t: r.t, alt: Math.round(brAlt(r.pres, p0) * 10) / 10, temp: r.temp, pres: Math.round(r.pres), ax: null, ay: r.ay, az: null }));
+  return { id: "f" + Date.now(), date: new Date().toISOString(), ...meta, points: pts };
+}
+
+async function brDelete(lastOnly) {
+  try {
+    await brSession(async () => {
+      if (!lastOnly) { await brExec("import os\ntry:\n os.remove('data.txt')\nexcept OSError:\n pass\n"); return; }
+      const list = (await brScan()).flights;
+      if (!list.length) return;
+      const keep = list[list.length - 1].start;
+      // MicroPython n'a pas de truncate : on recopie le début du fichier
+      await brExec(keep === 0 ? "import os\nos.remove('data.txt')\n" : `import os
+a=open('data.txt','rb');b=open('data.tmp','wb');n=${keep}
+while n>0:
+ d=a.read(min(n,1024))
+ if not d:break
+ b.write(d);n-=len(d)
+a.close();b.close();os.remove('data.txt');os.rename('data.tmp','data.txt')
+`, { idle: 30000 });
+    });
+  } catch (e) { await alertBox("Effacement impossible", e.message); }
+  await brRefreshFlights();
+}
+
+/* =====================================================================
    Analyse : vitesse (régression locale), apogée, vitesses, accélération
    ===================================================================== */
 function analyse(points) {
@@ -645,8 +895,12 @@ function analyse(points) {
   const apo = points[iApo].alt;
   const desc = points.slice(iApo).filter(p => p.alt < apo * 0.8 && p.alt > apo * 0.1);
   if (desc.length >= 2) vdesc = (desc[0].alt - desc[desc.length - 1].alt) / (desc[desc.length - 1].t - desc[0].t);
-  const acc = points.map(p => (p.ax === null || p.ax === undefined) ? null : Math.hypot(p.ax, p.ay, p.az));
-  let amax = null; for (const a of acc) if (a !== null && (amax === null || a > amax)) amax = a;
+  // accélération totale (3 axes) ; à défaut, axe Y seul (BR Micro-Avionic), signé
+  const has3 = points.some(p => p.ax !== null && p.ax !== undefined);
+  const accY = !has3 && points.some(p => p.ay !== null && p.ay !== undefined);
+  const acc = points.map(p => has3 ? ((p.ax === null || p.ax === undefined) ? null : Math.hypot(p.ax, p.ay, p.az))
+                              : accY ? (p.ay ?? null) : null);
+  let amax = null; for (const a of acc) if (a !== null && (amax === null || Math.abs(a) > amax)) amax = Math.abs(a);
   // altitude fine pour la courbe : altitude « pression » recalée sur l'altitude enregistrée (moyenne des écarts)
   let altFine = null;
   if (presOk) {
@@ -654,7 +908,7 @@ function analyse(points) {
     const off = k ? s / k : 0;
     altFine = h.map(v => v === null ? null : v - off);
   }
-  return { vit, acc, altFine, iApo, apo, tApo: points[iApo].t - points[0].t, vmax, vdesc, amax, dur: points[n - 1].t - points[0].t };
+  return { vit, acc, accY, altFine, iApo, apo, tApo: points[iApo].t - points[0].t, vmax, vdesc, amax, dur: points[n - 1].t - points[0].t };
 }
 
 /* =====================================================================
@@ -763,8 +1017,10 @@ function showFlight(id) {
     ? "courbe d'altitude et vitesse calculées à partir de la pression (précision d'environ 10 cm), vitesse lissée sur 0,9 s"
     : "vitesse calculée à partir de l'altitude (mesurée au mètre près), donc approximative");
   if (a.amax === null) notes.push("pas d'accélération exploitable pour ce modèle");
+  else if (a.accY) notes.push("accélération mesurée sur l'axe Y de la carte seulement");
   $("aNote").textContent = notes.join(" · ") + ".";
   $("legAcc").hidden = $("cAcc").hidden = a.amax === null;
+  $("legAcc").querySelector("span").lastChild.textContent = a.accY ? "Accélération axe Y (g)" : "Accélération totale (g)";
   showPage("pAnalyse");
   redrawAnalysis(null);
   setup3D(f, currentAn);
@@ -1069,11 +1325,13 @@ async function defaultConfig() {
 
 async function deleteLast() {
   if (!await confirmBox("Effacer le dernier vol ?", "Le dernier vol enregistré dans l'altimètre sera définitivement effacé.", "Effacer")) return;
+  if (isBR()) return brDelete(true);
   await command("x;", { idle: 1500, expectNothing: true });
   await refreshFlights();
 }
 async function deleteAll() {
   if (!await confirmBox("Effacer tous les vols ?", "Tous les vols de l'altimètre seront définitivement effacés. Les vols déjà téléchargés sur la tablette sont conservés.", "Tout effacer")) return;
+  if (isBR()) return brDelete(false);
   await command("e;", { idle: 3000, expectNothing: true });
   await refreshFlights();
 }

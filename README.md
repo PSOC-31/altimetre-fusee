@@ -19,6 +19,7 @@ L'application fonctionne **hors ligne** une fois ouverte une première fois (ell
 |---|---|---|
 | UltimateAltimeter | TS-ESP32-S3 (type Adafruit Feather ESP32-S3 TFT) | Toutes les fonctions avec le firmware « 0.8 by PSOC » ; lecture des vols et télémétrie avec le firmware d'origine |
 | TTGOMiniBearAltimeter | LilyGO T-QT Pro | Nécessite un capteur de pression externe |
+| BR Micro-Avionic (BerryRocket) | RP2040 Zero sous MicroPython | Lecture et effacement des vols, mesure en direct ; décollage détecté au-delà de 2 g sur l'axe Y (pas de réglage), accélération sur l'axe Y seulement |
 
 Firmwares d'origine : [bdureau/UltimateAltimeter](https://github.com/bdureau/UltimateAltimeter) et [bdureau/TTGOMiniBearAltimeter](https://github.com/bdureau/TTGOMiniBearAltimeter), par Boris du Reau.
 
