@@ -3,7 +3,7 @@
 //   Quand une nouvelle VERSION s'installe, la page ouverte propose de recharger.
 // - Polices Google (Outfit, Lora) : gardées en cache après la première visite en ligne.
 // Changer VERSION pour forcer le renouvellement complet du cache.
-const VERSION = "altimetre-v6";
+const VERSION = "altimetre-v7";
 const APP = [
   "./",
   "./altimetre.html",
