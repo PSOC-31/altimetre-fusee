@@ -314,7 +314,9 @@ const confirmBox = (t, m, ok) => dialog(t, `<p>${m}</p>`, [{ label: "Annuler", v
    DTR activé, RTS désactivé : évite les séquences qui redémarrent l'ESP32.
    ===================================================================== */
 const hasUsb = "usb" in navigator, hasSerial = "serial" in navigator;
-$("support").textContent = `Ce navigateur : WebUSB ${hasUsb ? "oui" : "non"}, Web Serial ${hasSerial ? "oui" : "non"}.` +
+const APP_VERSION = "3 (1er décembre)";   // à augmenter avec VERSION dans sw.js
+$("support").textContent = `Application version ${APP_VERSION}. Ce navigateur : WebUSB ${hasUsb ? "oui" : "non"}, Web Serial ${hasSerial ? "oui" : "non"}` +
+  (/Android/i.test(navigator.userAgent) ? ", Android : connexion par WebUSB en mode automatique." : ".") +
   (window.isSecureContext ? "" : " Page non sécurisée : ouvrez-la en https:// pour accéder à l'USB.");
 
 let transport = null;
