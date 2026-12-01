@@ -12,6 +12,8 @@ Documentation : https://berryrocket.com/wiki/BR_Micro_Avionic
 
 ## Récupérer les vols
 
+L'application web gère directement la carte (Connecter, puis onglet **Vols**). Le script ci-dessous reste utile sur un PC sans Chrome ou pour garder une copie brute de `data.txt`.
+
 ```
 pip install pyserial
 python telecharger_vols.py
