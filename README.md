@@ -37,6 +37,7 @@ Firmwares d'origine : [bdureau/UltimateAltimeter](https://github.com/bdureau/Ult
 | `manifest.webmanifest`, `sw.js`, `icons/` | installation sur l'écran d'accueil et fonctionnement hors ligne |
 | `test-usb-altimetre.html` | page de diagnostic de la liaison USB |
 | `vol-simule.csv` | vol de démonstration, à importer dans l'onglet Vols |
+| `br-micro-avionic/` | script Python pour récupérer les vols d'une BR Micro-Avionic (BerryRocket) en CSV importable |
 
 ## Mettre à jour
 
