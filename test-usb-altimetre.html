@@ -282,8 +282,10 @@ function onData(text) {
 // ---------- UI ----------
 async function connect() {
   const mode = $("mode").value;
-  const useUsb = mode === "usb" || (mode === "auto" && !hasSerial && hasUsb);
-  const useSerial = mode === "serial" || (mode === "auto" && hasSerial);
+  // Android : Web Serial n'y gère l'USB filaire qu'à partir d'Android 17 : WebUSB sur Android
+  const android = /Android/i.test(navigator.userAgent);
+  const useUsb = mode === "usb" || (mode === "auto" && hasUsb && (android || !hasSerial));
+  const useSerial = mode === "serial" || (mode === "auto" && hasSerial && !useUsb);
   try {
     if (useSerial && hasSerial) transport = await connectWebSerial();
     else if (useUsb && hasUsb) transport = await connectWebUsb();

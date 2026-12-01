@@ -466,7 +466,10 @@ const isUltimate = () => (board.model || "").startsWith("Ultimate");
 async function connect() {
   const mode = $("optMode").value;
   try {
-    if (mode === "serial" || (mode === "auto" && hasSerial)) transport = await connectWebSerial();
+    // Android : Chrome expose Web Serial, mais l'USB filaire n'y est géré qu'à partir d'Android 17
+    // (« Android Serial Service requires SDK 37 ») : on passe par WebUSB sur Android.
+    const android = /Android/i.test(navigator.userAgent);
+    if (mode === "serial" || (mode === "auto" && hasSerial && !(android && hasUsb))) transport = await connectWebSerial();
     else if (hasUsb) transport = await connectWebUsb();
     else throw new Error("ce navigateur ne permet pas l'accès USB : utilisez Chrome.");
   } catch (e) {
