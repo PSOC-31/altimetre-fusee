@@ -3,11 +3,13 @@
 //   Quand une nouvelle VERSION s'installe, la page ouverte propose de recharger.
 // - Polices Google (Outfit, Lora) : gardées en cache après la première visite en ligne.
 // Changer VERSION pour forcer le renouvellement complet du cache.
-const VERSION = "altimetre-v7";
+// Les firmwares (firmwares/*.bin) sont mis en cache au premier téléchargement.
+const VERSION = "altimetre-v8";
 const APP = [
   "./",
   "./altimetre.html",
   "./manifest.webmanifest",
+  "./firmwares/firmwares.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
