@@ -382,7 +382,7 @@ const confirmBox = (t, m, ok) => dialog(t, `<p>${m}</p>`, [{ label: "Annuler", v
    DTR activé, RTS désactivé : évite les séquences qui redémarrent l'ESP32.
    ===================================================================== */
 const hasUsb = "usb" in navigator, hasSerial = "serial" in navigator;
-const APP_VERSION = "8 (3 décembre)";   // à augmenter avec VERSION dans sw.js
+const APP_VERSION = "9 (3 décembre)";   // à augmenter avec VERSION dans sw.js
 $("support").textContent = `Application version ${APP_VERSION}. Ce navigateur : WebUSB ${hasUsb ? "oui" : "non"}, Web Serial ${hasSerial ? "oui" : "non"}` +
   (/Android/i.test(navigator.userAgent) ? ", Android : connexion par WebUSB en mode automatique." : ".") +
   (window.isSecureContext ? "" : " Page non sécurisée : ouvrez-la en https:// pour accéder à l'USB.");
@@ -1635,7 +1635,13 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;
 async function fetchFirmwareFiles(fw) {
   const files = [];
   for (const f of fw.fichiers) {
-    const r = await fetch(FW_DIR + f.chemin, { cache: "no-cache" });
+    let r = null;
+    for (let essai = 0; essai < 3 && !(r && r.ok); essai++) {   // nouvel essai si le réseau a coupé
+      if (essai) await sleep(1000);
+      try { r = await fetch(FW_DIR + f.chemin, { cache: "no-cache" }); } catch { r = null; }
+    }
+    // 503 : réponse « Hors ligne » du service worker (ni réseau, ni copie enregistrée sur l'appareil)
+    if (!r || r.status === 503) throw new Error(`${f.chemin} introuvable : pas de connexion internet et firmware pas encore enregistré sur cet appareil. Connectez l'appareil à internet, rouvrez l'application, puis recommencez.`);
     if (!r.ok) throw new Error(`${f.chemin} : HTTP ${r.status}`);
     const data = new Uint8Array(await r.arrayBuffer());
     if (data.length !== f.taille || md5Hex(data) !== f.md5) throw new Error(`${f.chemin} : fichier abîmé (taille ou MD5 incorrect)`);
