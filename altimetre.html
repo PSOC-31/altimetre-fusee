@@ -297,6 +297,11 @@
       <button class="b" id="btnCalib" disabled>Calibrer l'accéléromètre</button>
     </section>
     <section>
+      <h2>Mettre à jour le firmware</h2>
+      <p class="note">Dernières versions des firmwares Planète Sciences Occitanie, incluses dans l'application. Les vols et les réglages enregistrés dans la carte sont conservés. La carte doit être en mode bootloader (l'application explique comment). La BR Micro-Avionic (MicroPython) ne se met pas à jour ici.</p>
+      <div id="fwList" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))"><p class="note">Chargement de la liste des firmwares…</p></div>
+    </section>
+    <section>
       <h2>Mémoire de l'altimètre</h2>
       <div class="row">
         <button class="b danger" id="btnDelLast" disabled>Effacer le dernier vol</button>
@@ -377,15 +382,19 @@ const confirmBox = (t, m, ok) => dialog(t, `<p>${m}</p>`, [{ label: "Annuler", v
    DTR activé, RTS désactivé : évite les séquences qui redémarrent l'ESP32.
    ===================================================================== */
 const hasUsb = "usb" in navigator, hasSerial = "serial" in navigator;
-const APP_VERSION = "7 (1er décembre)";   // à augmenter avec VERSION dans sw.js
+const APP_VERSION = "8 (3 décembre)";   // à augmenter avec VERSION dans sw.js
 $("support").textContent = `Application version ${APP_VERSION}. Ce navigateur : WebUSB ${hasUsb ? "oui" : "non"}, Web Serial ${hasSerial ? "oui" : "non"}` +
   (/Android/i.test(navigator.userAgent) ? ", Android : connexion par WebUSB en mode automatique." : ".") +
   (window.isSecureContext ? "" : " Page non sécurisée : ouvrez-la en https:// pour accéder à l'USB.");
 
 let transport = null;
 
-async function connectWebUsb() {
-  const device = await navigator.usb.requestDevice({ filters: KNOWN_VIDS.map(v => ({ vendorId: v })) });
+// opts (mise à jour du firmware) : vids = cartes proposées, onBytes = reçoit les octets bruts,
+// onLost = appelé si la liaison est coupée (par défaut : texte vers onData et déconnexion de l'altimètre)
+async function connectWebUsb(opts = {}) {
+  const onBytes = opts.onBytes || ((b) => onData(dec.decode(b, { stream: true })));
+  const onLost = opts.onLost || disconnect;
+  const device = await navigator.usb.requestDevice({ filters: (opts.vids || KNOWN_VIDS).map(v => ({ vendorId: v })) });
   await device.open();
   if (device.configuration === null) await device.selectConfiguration(1);
   let ctrlIf = null, dataIf = null, epIn = null, epOut = null;
@@ -414,19 +423,24 @@ async function connectWebUsb() {
     while (running) {
       try {
         const r = await device.transferIn(epIn, 512);
-        if (r.data && r.data.byteLength) onData(dec.decode(r.data, { stream: true }));
-      } catch (e) { if (running) { log("Lecture interrompue : " + e.message, "err"); disconnect(); } return; }
+        if (r.data && r.data.byteLength) onBytes(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
+      } catch (e) { if (running) { log("Lecture interrompue : " + e.message, "err"); onLost(); } return; }
     }
   })();
   return {
     kind: "WebUSB", vid: device.vendorId,
-    write: (s) => device.transferOut(epOut, enc.encode(s)),
+    write: (s) => device.transferOut(epOut, typeof s === "string" ? enc.encode(s) : s),
+    // lignes DTR / RTS (sur l'ESP32-S3, RTS pilote la remise à zéro)
+    signals: (dtr, rts) => ctrlIf === null ? Promise.resolve() :
+      device.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x22, value: (dtr ? 1 : 0) | (rts ? 2 : 0), index: ctrlIf }),
     close: async () => { running = false; try { await device.close(); } catch {} },
   };
 }
 
-async function connectWebSerial() {
-  const port = await navigator.serial.requestPort({ filters: KNOWN_VIDS.map(v => ({ usbVendorId: v })) });
+async function connectWebSerial(opts = {}) {
+  const onBytes = opts.onBytes || ((b) => onData(dec.decode(b, { stream: true })));
+  const onLost = opts.onLost || disconnect;
+  const port = await navigator.serial.requestPort({ filters: (opts.vids || KNOWN_VIDS).map(v => ({ usbVendorId: v })) });
   await port.open({ baudRate: 115200 });
   try { await port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch {}
   const reader = port.readable.getReader();
@@ -436,13 +450,14 @@ async function connectWebSerial() {
       while (running) {
         const { value, done } = await reader.read();
         if (done) break;
-        if (value) onData(dec.decode(value, { stream: true }));
+        if (value) onBytes(value);
       }
-    } catch (e) { if (running) { log("Lecture interrompue : " + e.message, "err"); disconnect(); } }
+    } catch (e) { if (running) { log("Lecture interrompue : " + e.message, "err"); onLost(); } }
   })();
   return {
     kind: "Web Serial", vid: port.getInfo().usbVendorId,
-    write: async (s) => { const w = port.writable.getWriter(); await w.write(enc.encode(s)); w.releaseLock(); },
+    write: async (s) => { const w = port.writable.getWriter(); await w.write(typeof s === "string" ? enc.encode(s) : s); w.releaseLock(); },
+    signals: (dtr, rts) => port.setSignals({ dataTerminalReady: dtr, requestToSend: rts }),
     close: async () => { running = false; try { await reader.cancel(); reader.releaseLock(); await port.close(); } catch {} },
   };
 }
@@ -531,15 +546,20 @@ const board = { model: null, version: null, flights: null, nbrRaw: null, proto: 
 const isUltimate = () => (board.model || "").startsWith("Ultimate");
 const isBR = () => board.proto === "mpy";   // BR Micro-Avionic : MicroPython, pas de protocole « $ »
 
-async function connect() {
+// Choix WebUSB / Web Serial selon le réglage « Mode » de l'onglet Réglages.
+// Android : Chrome expose Web Serial, mais l'USB filaire n'y est géré qu'à partir d'Android 17
+// (« Android Serial Service requires SDK 37 ») : on passe par WebUSB sur Android.
+function openTransport(opts) {
   const mode = $("optMode").value;
+  const android = /Android/i.test(navigator.userAgent);
+  if (mode === "serial" || (mode === "auto" && hasSerial && !(android && hasUsb))) return connectWebSerial(opts);
+  if (hasUsb) return connectWebUsb(opts);
+  throw new Error("ce navigateur ne permet pas l'accès USB : utilisez Chrome.");
+}
+
+async function connect() {
   try {
-    // Android : Chrome expose Web Serial, mais l'USB filaire n'y est géré qu'à partir d'Android 17
-    // (« Android Serial Service requires SDK 37 ») : on passe par WebUSB sur Android.
-    const android = /Android/i.test(navigator.userAgent);
-    if (mode === "serial" || (mode === "auto" && hasSerial && !(android && hasUsb))) transport = await connectWebSerial();
-    else if (hasUsb) transport = await connectWebUsb();
-    else throw new Error("ce navigateur ne permet pas l'accès USB : utilisez Chrome.");
+    transport = await openTransport();
   } catch (e) {
     if (e && e.name === "NotFoundError") return; // fenêtre de choix fermée
     await alertBox("Connexion impossible", e.message || String(e));
@@ -569,6 +589,7 @@ async function identify() {
   $("conn").textContent = board.model ? `${board.model} ${board.version}` : "Connecté";
   $("kBat").hidden = isUltimate();
   $("btnCalib").disabled = !isUltimate() || parseFloat(board.version) < 0.7;
+  renderFirmwares();
   await refreshFlights();
 }
 
@@ -608,7 +629,7 @@ function setConnected(on) {
   $("btnConnect").hidden = on; $("btnDisconnect").hidden = !on;
   for (const id of ["btnLive", "btnRefresh", "btnDelLast", "btnDelAll"]) $(id).disabled = !on;
   if (!on) { $("cfgForm").hidden = true; $("cfgNote").textContent = "Connectez l'altimètre pour lire sa configuration."; }
-  if (!on) { $("btnCalib").disabled = true; live = false; $("btnLive").textContent = "Démarrer la mesure en direct"; }
+  if (!on) { $("btnCalib").disabled = true; live = false; $("btnLive").textContent = "Démarrer la mesure en direct"; renderFirmwares(); }
 }
 
 async function disconnect() {
@@ -1448,6 +1469,282 @@ async function deleteAll() {
 }
 
 /* =====================================================================
+   Mise à jour du firmware (ESP32-S3)
+   Même protocole qu'esptool, avec le chargeur en ROM de la puce (pas de « stub ») :
+   paquets SLIP, écriture compressée (zlib), vérification MD5 de chaque zone écrite.
+   La carte doit être en mode bootloader : USB 0x303A:0x1001 sur les deux cartes.
+   Sans risque de « briquer » la carte : le chargeur en ROM ne s'efface jamais.
+   ===================================================================== */
+const ESP_VID = 0x303A;
+const FW_DIR = "firmwares/";
+let fwCatalog = null;   // contenu de firmwares/firmwares.json
+
+function md5Hex(data) {
+  const K = new Uint32Array(64);
+  for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296);
+  const S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  const n = data.length, nBlocks = ((n + 8) >>> 6) + 1;
+  const buf = new Uint8Array(nBlocks * 64);
+  buf.set(data); buf[n] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(nBlocks * 64 - 8, (n * 8) >>> 0, true);
+  dv.setUint32(nBlocks * 64 - 4, Math.floor(n / 0x20000000), true);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  for (let blk = 0; blk < nBlocks; blk++) {
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) & 15; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) & 15; }
+      else { F = C ^ (B | ~D); g = (7 * i) & 15; }
+      F = (F + A + K[i] + dv.getUint32(blk * 64 + g * 4, true)) | 0;
+      A = D; D = C; C = B;
+      const s = S[(i >> 4) * 4 + (i & 3)];
+      B = (B + ((F << s) | (F >>> (32 - s)))) | 0;
+    }
+    a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+  }
+  const out = new DataView(new ArrayBuffer(16));
+  [a0, b0, c0, d0].forEach((v, i) => out.setUint32(i * 4, v, true));
+  return [...new Uint8Array(out.buffer)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+
+// compression zlib (celle d'esptool), faite par le navigateur
+async function zlibCompress(bytes) {
+  const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+
+const u32s = (...v) => { const b = new Uint8Array(v.length * 4), d = new DataView(b.buffer); v.forEach((x, i) => d.setUint32(i * 4, x >>> 0, true)); return b; };
+
+const ROM_ERRORS = { 0x05: "message invalide", 0x06: "commande refusée", 0x07: "somme de contrôle incorrecte",
+  0x08: "erreur d'écriture de la flash", 0x09: "erreur de lecture de la flash", 0x0a: "longueur incorrecte", 0x0b: "erreur de décompression" };
+
+class EspRom {
+  constructor() { this.t = null; this.cur = null; this.esc = false; this.queue = []; this.waiter = null; this.lostErr = null; }
+  // réception : découpage des paquets SLIP (0xC0 ... 0xC0, échappements 0xDB 0xDC / 0xDB 0xDD)
+  onBytes(bytes) {
+    for (const b of bytes) {
+      if (this.cur === null) { if (b === 0xC0) this.cur = []; continue; }
+      if (b === 0xC0) { if (this.cur.length) { this.push(new Uint8Array(this.cur)); this.cur = null; } continue; }
+      if (this.esc) { this.cur.push(b === 0xDC ? 0xC0 : b === 0xDD ? 0xDB : b); this.esc = false; }
+      else if (b === 0xDB) this.esc = true;
+      else this.cur.push(b);
+    }
+  }
+  push(p) { if (this.waiter) { const w = this.waiter; this.waiter = null; clearTimeout(w.timer); w.resolve(p); } else this.queue.push(p); }
+  lost() { this.lostErr = new Error("liaison USB coupée"); if (this.waiter) { const w = this.waiter; this.waiter = null; clearTimeout(w.timer); w.reject(this.lostErr); } }
+  read(ms) {
+    if (this.queue.length) return Promise.resolve(this.queue.shift());
+    if (this.lostErr) return Promise.reject(this.lostErr);
+    return new Promise((resolve, reject) => {
+      const w = { resolve, reject };
+      w.timer = setTimeout(() => { if (this.waiter === w) this.waiter = null; reject(new Error("pas de réponse de la carte")); }, Math.max(0, ms));
+      this.waiter = w;
+    });
+  }
+  async command(op, data = new Uint8Array(0), chk = 0, timeout = 3000) {
+    const pkt = new Uint8Array(8 + data.length), d = new DataView(pkt.buffer);
+    d.setUint8(1, op); d.setUint16(2, data.length, true); d.setUint32(4, chk >>> 0, true); pkt.set(data, 8);
+    const out = [0xC0];
+    for (const b of pkt) { if (b === 0xC0) out.push(0xDB, 0xDC); else if (b === 0xDB) out.push(0xDB, 0xDD); else out.push(b); }
+    out.push(0xC0);
+    await this.t.write(new Uint8Array(out));
+    const end = Date.now() + timeout;
+    for (;;) {
+      const p = await this.read(end - Date.now());
+      if (p.length < 8 || p[0] !== 0x01 || p[1] !== op) continue;   // réponse en trop (synchronisation)
+      const pd = new DataView(p.buffer, p.byteOffset, p.byteLength);
+      return { value: pd.getUint32(4, true), body: p.subarray(8, 8 + pd.getUint16(2, true)) };
+    }
+  }
+  // commande + contrôle de l'octet d'état (statusAt : position de l'état dans la réponse)
+  async check(op, data, chk = 0, timeout = 3000, statusAt = 0) {
+    const r = await this.command(op, data, chk, timeout);
+    if (r.body.length > statusAt && r.body[statusAt] !== 0) {
+      const code = r.body[statusAt + 1];
+      throw new Error(`la carte a répondu « ${ROM_ERRORS[code] || "erreur 0x" + (code || 0).toString(16)} » (commande 0x${op.toString(16)})`);
+    }
+    return r;
+  }
+  async sync() {
+    const d = new Uint8Array(36); d.set([0x07, 0x07, 0x12, 0x20]); d.fill(0x55, 4);
+    for (let i = 0; i < 8; i++) {
+      try { await this.command(0x08, d, 0, 400); await sleep(100); this.queue.length = 0; return; }
+      catch (e) { if (this.lostErr) throw e; }
+    }
+    throw new Error("la carte ne répond pas : elle n'est probablement pas en mode bootloader.");
+  }
+  flashMd5(addr, size) {
+    return this.check(0x13, u32s(addr, size, 0, 0), 0, 3000 + 8000 * size / 1e6, 32)
+      .then(r => String.fromCharCode(...r.body.subarray(0, 32)).toLowerCase());
+  }
+  // écriture compressée d'une zone : effacement, puis blocs de 1 Ko de données zlib
+  async writeCompressed(bytes, addr, onProgress) {
+    const BS = 0x400;
+    const comp = await zlibCompress(bytes);
+    const nb = Math.ceil(comp.length / BS), eraseSize = Math.ceil(bytes.length / BS) * BS;
+    await this.check(0x10, u32s(eraseSize, nb, BS, addr, 0), 0, 5000 + 30000 * eraseSize / 1e6);
+    for (let s = 0; s < nb; s++) {
+      const blk = comp.subarray(s * BS, (s + 1) * BS);
+      const d = new Uint8Array(16 + blk.length); d.set(u32s(blk.length, s, 0, 0)); d.set(blk, 16);
+      let ck = 0xEF; for (const b of blk) ck ^= b;
+      await this.check(0x11, d, ck, 10000);
+      onProgress((s + 1) / nb);
+    }
+  }
+}
+
+async function loadFirmwareCatalog() {
+  try {
+    const r = await fetch(FW_DIR + "firmwares.json", { cache: "no-cache" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    fwCatalog = (await r.json()).firmwares;
+  } catch (e) {
+    fwCatalog = null;
+    $("fwList").innerHTML = `<p class="note">Liste des firmwares indisponible (${e.message}). Ouvrez l'application une fois avec une connexion internet.</p>`;
+    return;
+  }
+  renderFirmwares();
+}
+
+function renderFirmwares() {
+  if (!fwCatalog) return;
+  const box = $("fwList"); box.innerHTML = "";
+  for (const fw of fwCatalog) {
+    const div = document.createElement("div");
+    div.className = "kpi";
+    const date = new Date(fw.date + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    let state = "";
+    if (transport && board.model === fw.modele && board.version)
+      state = board.version === fw.versionLue
+        ? `<div class="note" style="color:var(--ok);font-weight:600">La carte connectée a déjà cette version.</div>`
+        : `<div class="note" style="color:var(--warn);font-weight:600">Carte connectée : version ${esc(board.version)}. Mise à jour conseillée.</div>`;
+    div.innerHTML = `<div class="l">${esc(fw.carte)}</div>
+      <div class="v" style="font-size:20px">${esc(fw.nom)} ${esc(fw.version)}</div>
+      <div class="note">Version du ${date}. ${esc(fw.notes || "")}</div>${state}
+      <div class="row" style="margin-top:10px"><button class="b primary">Installer cette version</button></div>`;
+    div.querySelector("button").onclick = () => flashFirmware(fw);
+    box.appendChild(div);
+  }
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// téléchargement des fichiers d'un firmware, contrôle de la taille et du MD5
+async function fetchFirmwareFiles(fw) {
+  const files = [];
+  for (const f of fw.fichiers) {
+    const r = await fetch(FW_DIR + f.chemin, { cache: "no-cache" });
+    if (!r.ok) throw new Error(`${f.chemin} : HTTP ${r.status}`);
+    const data = new Uint8Array(await r.arrayBuffer());
+    if (data.length !== f.taille || md5Hex(data) !== f.md5) throw new Error(`${f.chemin} : fichier abîmé (taille ou MD5 incorrect)`);
+    files.push({ addr: parseInt(f.adresse, 16), data, name: f.chemin.split("/").pop() });
+  }
+  return files;
+}
+
+let flashing = false;
+$("dlg").addEventListener("cancel", (e) => { if (flashing) e.preventDefault(); });   // pas de fermeture par Échap pendant l'écriture
+
+async function flashFirmware(fw) {
+  if (flashing) return;
+  // 1. explications ; pendant ce temps, les fichiers sont téléchargés et vérifiés
+  let files = null, fileErr = null;
+  const ready = fetchFirmwareFiles(fw).then(f => { files = f; }, e => { fileErr = e; });
+  const go = await dialog(`Installer ${fw.nom} ${fw.version}`,
+    `<p>Carte : <b>${esc(fw.carte)}</b>.</p>
+     <ol style="padding-left:22px;margin:8px 0">
+       <li>Branchez la carte en USB.</li>
+       <li>Mettez-la en <b>mode bootloader</b> : ${esc(fw.bootloader)}</li>
+       <li>Appuyez sur « Continuer » et choisissez la carte dans la liste (ESP32-S3, « USB JTAG/serial debug unit »).</li>
+     </ol>
+     <p class="note">Les vols et les réglages enregistrés dans la carte sont conservés. Ne débranchez pas la carte pendant l'écriture (environ une minute). En cas de coupure, il suffit de recommencer.</p>`,
+    [{ label: "Annuler", value: false }, { label: "Continuer", value: true, cls: "primary" }]);
+  if (!go) return;
+  // 2. choix de la carte (tout de suite : le navigateur l'exige juste après l'appui sur le bouton)
+  if (transport) await disconnect();
+  const rom = new EspRom();
+  try {
+    rom.t = await openTransport({ vids: [ESP_VID], onBytes: (b) => rom.onBytes(b), onLost: () => rom.lost() });
+  } catch (e) {
+    if (e && e.name === "NotFoundError") {
+      await alertBox("Carte introuvable", "Aucune carte choisie. Si la liste était vide, la carte n'est pas en mode bootloader : recommencez l'étape 2.");
+      return;
+    }
+    await alertBox("Connexion impossible", esc(e.message || String(e)));
+    return;
+  }
+  flashing = true;
+  log(`Mise à jour du firmware : ${fw.nom} ${fw.version} (${rom.t.kind})`, "sys");
+  const progress = (txt, frac) => {
+    $("dlgTitle").textContent = `Installation de ${fw.nom} ${fw.version}`;
+    $("dlgBody").innerHTML = `<p id="fwStep"></p><div class="prog"><div id="fwBar"></div></div><p class="note">Ne débranchez pas la carte.</p>`;
+    $("dlgBtns").innerHTML = "";
+    if (!$("dlg").open) $("dlg").showModal();
+    progress.set(txt, frac);
+  };
+  progress.set = (txt, frac) => { $("fwStep").textContent = txt; $("fwBar").style.width = Math.round(frac * 100) + "%"; };
+  let done = false, err = null;
+  try {
+    progress("Connexion au bootloader…", 0);
+    await rom.sync();
+    const chip = await rom.check(0x0A, u32s(0x40001000));   // registre d'identification de la puce
+    if (chip.value !== 0x9) throw new Error(`cette carte n'est pas un ESP32-S3 (identifiant 0x${chip.value.toString(16)}).`);
+    await rom.check(0x0D, u32s(0, 0));                                                   // raccorde la flash SPI
+    await rom.check(0x0B, u32s(0, fw.flashMo * 0x100000, 0x10000, 0x1000, 0x100, 0xFFFF)); // paramètres de la flash
+    // 3. contrôle du type de carte : table des partitions déjà présente
+    progress.set("Vérification de la carte…", 0);
+    await ready;
+    if (fileErr) throw new Error("téléchargement du firmware : " + fileErr.message);
+    const part = fw.fichiers.find(f => f.adresse === "0x8000");
+    const md5Board = await rom.flashMd5(0x8000, part.taille);
+    const other = fwCatalog.find(o => o !== fw && o.fichiers.some(f => f.adresse === "0x8000" && f.md5 === md5Board));
+    if (md5Board !== part.md5) {
+      $("dlg").close();
+      const msg = other
+        ? `Cette carte semble être une <b>${esc(other.carte)}</b> (elle contient le firmware ${esc(other.nom)}). Le firmware ${esc(fw.nom)} est fait pour une <b>${esc(fw.carte)}</b> et ne fonctionnerait pas.`
+        : `Le firmware actuel de la carte n'est pas reconnu (firmware d'origine ou autre programme). Vérifiez qu'il s'agit bien d'une <b>${esc(fw.carte)}</b>.`;
+      const force = await dialog("Vérifiez la carte", `<p>${msg}</p>`,
+        [{ label: "Annuler", value: false, cls: other ? "primary" : "" }, { label: "Installer quand même", value: true, cls: other ? "danger" : "primary" }]);
+      if (!force) throw new Error("annulé");
+      progress("Reprise…", 0);
+    }
+    // 4. écriture et vérification de chaque zone
+    const total = files.reduce((s, f) => s + f.data.length, 0);
+    let before = 0;
+    for (const f of files) {
+      const t0 = performance.now();
+      await rom.writeCompressed(f.data, f.addr, (x) =>
+        progress.set(`Écriture de ${f.name} (adresse 0x${f.addr.toString(16)})…`, (before + x * f.data.length) / total));
+      progress.set(`Vérification de ${f.name}…`, (before + f.data.length) / total);
+      const md5 = await rom.flashMd5(f.addr, f.data.length);
+      if (md5 !== md5Hex(f.data)) throw new Error(`${f.name} : le contenu relu ne correspond pas (MD5 ${md5}).`);
+      log(`${f.name} écrit en 0x${f.addr.toString(16)} (${f.data.length} octets, ${((performance.now() - t0) / 1000).toFixed(1)} s), vérifié`, "sys");
+      before += f.data.length;
+    }
+    done = true;
+    // 5. redémarrage de la carte (RTS) ; si rien ne se passe, l'utilisateur appuie sur RST
+    progress.set("Redémarrage de la carte…", 1);
+    try { await rom.t.signals(false, true); await sleep(150); await rom.t.signals(false, false); } catch {}
+    await sleep(300);
+  } catch (e) {
+    if (e.message !== "annulé") log("Mise à jour du firmware : " + e.message, "err");
+    err = e;
+  } finally {
+    flashing = false;
+    try { await rom.t.close(); } catch {}
+    if ($("dlg").open) $("dlg").close();
+  }
+  if (done) {
+    log(`Firmware ${fw.nom} ${fw.version} installé`, "sys");
+    await alertBox("Firmware installé", `${esc(fw.nom)} ${esc(fw.version)} est installé et vérifié. La carte redémarre ; si son écran reste éteint, appuyez sur <b>RST</b>. Appuyez ensuite sur « Connecter ».`);
+  } else if (err && err.message !== "annulé") {
+    await alertBox("Mise à jour interrompue", `${esc(err.message)}<br><br>La carte n'est pas abîmée : remettez-la en mode bootloader et recommencez. Le détail est dans le journal des échanges.`);
+  }
+}
+
+/* =====================================================================
    Interface
    ===================================================================== */
 function showPage(id) {
@@ -1476,6 +1773,7 @@ if (hasUsb) navigator.usb.addEventListener("disconnect", () => { if (transport &
 if (hasSerial) navigator.serial.addEventListener("disconnect", () => { if (transport && transport.kind === "Web Serial") disconnect(); });
 window.addEventListener("resize", () => { redrawAnalysis(null); draw3D(); });
 renderSaved();
+loadFirmwareCatalog();
 drawChart($("cLive"), [], { xMin: -60, xMax: 0, xLabel: "s", minRange: 4 });
 </script>
 </body>

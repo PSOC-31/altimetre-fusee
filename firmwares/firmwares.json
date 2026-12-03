@@ -1,0 +1,41 @@
+{
+  "_lisezmoi": "Firmwares proposés par l'onglet Réglages › Mettre à jour le firmware. Pour publier une nouvelle version : remplacer les .bin, mettre à jour version / date / md5 / taille ici, puis augmenter VERSION (sw.js) et APP_VERSION (altimetre.html).",
+  "firmwares": [
+    {
+      "id": "ultimate",
+      "nom": "UltimateAltimeter",
+      "version": "0.8 by PSOC",
+      "date": "2026-11-30",
+      "carte": "TS-ESP32-S3 (Feather ESP32-S3 TFT), flash 4 Mo",
+      "modele": "UltimateAltimeter",
+      "versionLue": "0.8 by PSOC",
+      "flashMo": 4,
+      "bootloader": "Maintenir BOOT, appuyer puis relâcher RST, relâcher BOOT. L'écran reste noir.",
+      "notes": "Configuration du vol par l'application, arrêt quand la fusée est posée au sol, altitude à la résolution du capteur, logo Planète Sciences Occitanie.",
+      "fichiers": [
+        { "adresse": "0x0",     "chemin": "ultimate/bootloader.bin",  "taille": 15104,  "md5": "d492935cc146b58ceb5595df28db714a" },
+        { "adresse": "0x8000",  "chemin": "ultimate/partitions.bin",  "taille": 3072,   "md5": "a039c66cd3488176037b616b7595fe72" },
+        { "adresse": "0xe000",  "chemin": "ultimate/boot_app0.bin",   "taille": 8192,   "md5": "e6327541e2dc394ca2c3b3280ac0f39f" },
+        { "adresse": "0x10000", "chemin": "ultimate/application.bin", "taille": 871728, "md5": "aabf0567db9b3e3b22c4cfffc9a75c43" }
+      ]
+    },
+    {
+      "id": "ttgo-n8",
+      "nom": "TTGOMiniBearAltimeter",
+      "version": "0.3 (T-QT Pro N8)",
+      "date": "2026-11-30",
+      "carte": "LilyGO T-QT Pro N8, flash 8 Mo",
+      "modele": "TTGOMiniBearAltimeter",
+      "versionLue": "0.3",
+      "flashMo": 8,
+      "bootloader": "Maintenir le bouton BOOT (GPIO 0) en branchant le câble USB, ou en appuyant sur RST, puis le relâcher.",
+      "notes": "Recompilé pour l'écran GC9107 de la T-QT Pro N8. Sans capteur Qwiic, l'altitude reste à 0.",
+      "fichiers": [
+        { "adresse": "0x0",     "chemin": "ttgo-n8/bootloader.bin",  "taille": 15104,  "md5": "7211fcbe74a568bc2a9ea522010062f7" },
+        { "adresse": "0x8000",  "chemin": "ttgo-n8/partitions.bin",  "taille": 3072,   "md5": "801ba71678a964614657a6d8fbc6baca" },
+        { "adresse": "0xe000",  "chemin": "ttgo-n8/boot_app0.bin",   "taille": 8192,   "md5": "e6327541e2dc394ca2c3b3280ac0f39f" },
+        { "adresse": "0x10000", "chemin": "ttgo-n8/application.bin", "taille": 426112, "md5": "835851bfd95106ddd5b53081f592d737" }
+      ]
+    }
+  ]
+}

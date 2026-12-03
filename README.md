@@ -9,7 +9,7 @@ Application web pour utiliser les altimètres de fusées miniatures en **USB**, 
 - **Altimètre** : modèle, version du firmware, nombre de vols ; mesure en direct (altitude, apogée, accélération, température).
 - **Vols** : téléchargement des vols enregistrés dans l'altimètre, conservés sur la tablette ; import / export CSV.
 - **Analyse** : apogée, temps jusqu'à l'apogée, vitesse maximale, vitesse de descente, accélération maximale ; courbes d'altitude, de vitesse et d'accélération ; **vue 3D** du vol avec l'orientation de la fusée (rejeu, rotation au doigt).
-- **Réglages** : configuration du vol (altitude de déclenchement, durée maximale, détection de l'apogée, arrêt quand la fusée est posée), calibration de l'accéléromètre, effacement des vols.
+- **Réglages** : configuration du vol (altitude de déclenchement, durée maximale, détection de l'apogée, arrêt quand la fusée est posée), calibration de l'accéléromètre, effacement des vols, **mise à jour du firmware** (UltimateAltimeter et TTGO T-QT Pro N8, carte en mode bootloader ; écriture vérifiée par MD5, vols et réglages conservés).
 
 L'application fonctionne **hors ligne** une fois ouverte une première fois (elle peut être ajoutée à l'écran d'accueil).
 
@@ -38,8 +38,11 @@ Firmwares d'origine : [bdureau/UltimateAltimeter](https://github.com/bdureau/Ult
 | `manifest.webmanifest`, `sw.js`, `icons/` | installation sur l'écran d'accueil et fonctionnement hors ligne |
 | `test-usb-altimetre.html` | page de diagnostic de la liaison USB |
 | `vol-simule.csv` | vol de démonstration, à importer dans l'onglet Vols |
+| `firmwares/` | dernières versions des firmwares PSOC proposées par l'application (`firmwares.json` : versions, adresses, MD5) |
 | `br-micro-avionic/` | script Python pour récupérer les vols d'une BR Micro-Avionic (BerryRocket) en CSV importable |
 
 ## Mettre à jour
 
 Modifier `altimetre.html`, puis incrémenter `VERSION` dans `sw.js` pour que les tablettes récupèrent la nouvelle version.
+
+Nouveau firmware : remplacer les `.bin` dans `firmwares/<carte>/`, mettre à jour `firmwares/firmwares.json` (version, date, tailles, MD5), puis incrémenter `VERSION` dans `sw.js`.
