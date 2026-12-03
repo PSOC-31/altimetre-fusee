@@ -3,13 +3,17 @@
 //   Quand une nouvelle VERSION s'installe, la page ouverte propose de recharger.
 // - Polices Google (Outfit, Lora) : gardées en cache après la première visite en ligne.
 // Changer VERSION pour forcer le renouvellement complet du cache.
-// Les firmwares (firmwares/*.bin) sont mis en cache au premier téléchargement.
-const VERSION = "altimetre-v8";
+// Les firmwares sont aussi enregistrés à l'installation : la mise à jour d'une carte fonctionne sans réseau.
+// (À chaque nouveau firmware : mettre à jour la liste ci-dessous si les noms changent, et VERSION.)
+const VERSION = "altimetre-v9";
+const FIRMWARES = ["ultimate", "ttgo-n8"].flatMap((c) =>
+  ["bootloader.bin", "partitions.bin", "boot_app0.bin", "application.bin"].map((f) => `./firmwares/${c}/${f}`));
 const APP = [
   "./",
   "./altimetre.html",
   "./manifest.webmanifest",
   "./firmwares/firmwares.json",
+  ...FIRMWARES,
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
